@@ -1,0 +1,37 @@
+# Thin WASM glue around the OFFICIAL Signal protocol implementation.
+#
+# The crypto is signalapp/libsignal (Rust, audited, AGPL-3.0) pinned to a
+# release tag; this crate only adapts it to wasm-bindgen. Never reimplement
+# protocol logic here — if something is missing, expose more of libsignal.
+#
+# LICENSE NOTE: libsignal is AGPL-3.0-only, which makes the web client that
+# links it AGPL as well. See docs/ARCHITECTURE.md (crypto layer decision).
+
+[package]
+name = "katarou-crypto"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal", tag = "v0.96.4" }
+wasm-bindgen = "0.2"
+# libsignal's store traits are async, but the in-memory store never actually
+# suspends — block_on is safe and keeps the JS-facing API synchronous.
+pollster = "0.3"
+rand = "0.9"
+# rand 0.9 pulls getrandom 0.3, which on wasm32-unknown-unknown needs the JS
+# backend: this feature + the rustflags cfg in .cargo/config.toml.
+getrandom = { version = "0.3", features = ["wasm_js"] }
+# Some transitive deps still sit on getrandom 0.2, which gates wasm behind its
+# own "js" feature; declaring it here just turns that feature on graph-wide.
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true

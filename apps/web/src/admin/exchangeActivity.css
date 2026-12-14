@@ -1,0 +1,109 @@
+/* Activity uses the same surface and type scale as the moderation queue. */
+.stats { font-size: 13px; font-variant-numeric: tabular-nums; }
+.stats h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.stats button { color: inherit; cursor: pointer; }
+.stats button:disabled { cursor: wait; opacity: .55; }
+.stats-line, .stats-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.stats-line { justify-content: space-between; }
+.stats-heading { margin: 20px 0 14px; }
+.stats-heading > span { margin-right: auto; color: var(--ink-2); font-size: 12px; }
+.stats-period { display: flex; padding: 3px; background: var(--fill-neutral); border-radius: 9px; }
+.stats-period button {
+  padding: 7px 13px; background: transparent; border: none; border-radius: 7px;
+  color: var(--ink-2); font: 550 13px var(--font-sans);
+}
+.stats-period button[aria-pressed=true] { background: var(--ink); color: white; }
+.stats-coverage {
+  font-size: 12px; line-height: 1.5; padding: 9px 13px; border-radius: 8px;
+  color: var(--amber-ink); background: var(--amber);
+}
+.stats-overview {
+  margin: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--border-hairline);
+}
+.stats-overview > div { padding: 16px 18px; }
+.stats-overview > div + div { border-left: 1px solid var(--divider); }
+.stats-overview dt { font-size: 13px; font-weight: 550; }
+.stats-overview dd { margin: 5px 0 0; font-size: 28px; line-height: 1.3; font-weight: 650; }
+.stats-overview > div:last-child dd { color: var(--coral-hover); }
+.stats-overview small { display: block; color: var(--ink-2); font-size: 11.5px; font-weight: 400; margin-top: 4px; }
+.stats-note { color: var(--ink-2); font-size: 12px; margin: 10px 0 0; line-height: 1.55; }
+.stats > .stats-note { margin: 9px 4px 20px; }
+.stats-mode { color: var(--ink-2); font-size: 12px; }
+.stats-chart { margin: 12px 0 16px; }
+.stats .sel select { font-size: 13px; }
+.stats-chart output { font-size: 12px; font-weight: 600; }
+.stats-bars, .stats-axis { display: flex; }
+.stats-bars {
+  margin-top: 12px; height: 122px; border-bottom: 1px solid var(--border);
+  background: linear-gradient(var(--divider) 1px, transparent 1px) 0 0 / 100% 33.333%;
+}
+.stats-bars button {
+  display: flex; align-items: end; justify-content: center; height: 100%;
+  padding: 0; background: none; border: none; flex: 1; min-width: 0;
+}
+.stats-bars button span {
+  display: block; width: 76%; max-width: 50px; min-height: 2px;
+  background: var(--coral-soft); border-radius: 4px 4px 0 0;
+}
+.stats-bars button[aria-pressed=true] span { background: var(--coral); }
+.stats-bars .unknown span { background: repeating-linear-gradient(-45deg,var(--base) 0 3px,transparent 3px 6px); }
+.stats-bars .unknown[aria-pressed=true] span { outline: 1px solid var(--border); }
+.stats-axis { color: var(--ink-2); font-size: 11.5px; padding-top: 5px; }
+.stats-axis span { text-align: center; flex: 1; white-space: nowrap; }
+.stats-axis:has(:nth-child(8)) span:empty { display: none; }
+.stats-axis:has(:nth-child(8)) span:first-child { text-align: left; }
+.stats-axis:has(:nth-child(8)) span:last-child { text-align: right; }
+.stats-groups {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px;
+  border-block: 1px solid var(--divider); padding: 16px 0;
+}
+.stats-groups h4 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
+.stats-groups button {
+  background: none; display: flex; align-items: center; width: calc(100% + 12px); gap: 8px; padding: 7px 6px;
+  border: none; border-radius: 6px; margin: 0 -6px; text-align: left; font: 400 12.5px var(--font-sans);
+}
+.stats-groups button:hover { background: var(--base); }
+.stats-groups button[aria-pressed=true] { background: var(--coral-selected); color: var(--coral-hover); }
+.stats-groups strong { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stats-groups small { color: var(--ink-2); min-width: 2.5em; text-align: right; font-size: 11.5px; }
+.stats-controls label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; cursor: pointer; }
+.stats-controls input { margin: 0; accent-color: var(--coral); }
+.stats-pairs table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+.stats-pairs th, .stats-pairs td { text-align: right; padding: 10px 4px; border-bottom: 1px solid var(--divider); }
+.stats-pairs th { font-weight: 500; }
+.stats-pairs thead th { color: var(--ink-2); font-size: 12px; padding-top: 0; }
+.stats-pairs th:first-child { text-align: left; }
+.stats-pairs tbody th span:first-child { color: var(--coral-hover); }
+.stats-ratio { display: inline-flex; align-items: center; gap: 10px; }
+.stats-ratio > span { width: 56px; background: var(--fill-neutral); border-radius: 3px; }
+.stats-ratio i { height: 5px; display: block; border-radius: inherit; background: var(--coral); }
+.stats-pairs .adm-link { color: var(--coral-hover); margin-top: 12px; }
+.stats-empty { margin: 24px 0 4px; text-align: center; color: var(--ink-2); }
+@media (max-width: 780px) {
+  .stats-overview { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .stats-overview > div:nth-child(odd) { border-left: 0; }
+  .stats-overview > div:nth-child(n+3) { border-top: 1px solid var(--divider); }
+  .stats-groups { grid-template-columns: auto; gap: 14px; }
+  .stats-line { gap: 9px; }
+  .stats-heading > span { order: 3; width: 100%; }
+}
+@media (max-width: 560px) {
+  .adm-wrap:has(.stats) { padding: 16px 12px 24px; }
+  .adm-tabs button { font-size: 12px; padding-inline: 7px; }
+  .stats .adm-card { padding: 15px 12px; }
+  .stats-overview > div { padding: 12px; }
+  .stats-overview dd { font-size: 23px; }
+  .stats-overview dt { font-size: 12px; }
+  .stats-bars { height: 94px; }
+  .stats-axis span:empty, .stats-axis span:not(:first-child,:last-child) { display: none; }
+  .stats-axis span:first-child { text-align: left; }
+  .stats-axis span:last-child { text-align: right; }
+  .stats-ratio > span { display: none; }
+  .stats-pairs table { font-size: 12px; }
+  .stats-pairs th, .stats-pairs td { padding: 9px 2px; overflow-wrap: anywhere; }
+  .stats-pairs thead th { font-size: 10.5px; }
+  .stats-pairs th:first-child { width: 34%; }
+  .stats-pairs th:not(:first-child) { white-space: nowrap; }
+  .stats-controls { justify-content: space-between; width: 100%; }
+}

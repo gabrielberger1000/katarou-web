@@ -1,0 +1,16 @@
+{
+  "name": "katarou-crypto",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "katarou_crypto_bg.wasm",
+    "katarou_crypto.js",
+    "katarou_crypto.d.ts"
+  ],
+  "main": "katarou_crypto.js",
+  "types": "katarou_crypto.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
