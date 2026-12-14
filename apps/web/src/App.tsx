@@ -107,27 +107,6 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <div className="desk">
-            {import.meta.env.DEV && (
-              // Dev-only build stamp (never in prod builds): proves which
-              // server instance rendered this page. Temporary instrument.
-              <div
-                style={{
-                  position: "fixed",
-                  right: 10,
-                  bottom: 8,
-                  zIndex: 9999,
-                  fontFamily: "'IBM Plex Mono', monospace",
-                  fontSize: 10,
-                  color: "#8F7360",
-                  background: "rgba(255,255,255,.85)",
-                  border: "1px solid #DAD3C9",
-                  borderRadius: 6,
-                  padding: "2px 7px",
-                }}
-              >
-                dev server {__DEV_SERVER_STARTED_AT__}
-              </div>
-            )}
             <div className="frame">
               <TopBar />
               <ReturnNotice />
