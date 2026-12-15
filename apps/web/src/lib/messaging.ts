@@ -425,11 +425,11 @@ export class MessagingClient {
   }
 
   /** Live delivery: on each nudge, drain the inbox. Returns an unsubscribe fn. */
-  listen(onMessages: (messages: StoredMessage[]) => void): () => void {
+  listen(onMessages: (messages: StoredMessage[]) => void, onError?: (error: unknown) => void): () => void {
     return this.transport.subscribe(() => {
       void this.sync().then((messages) => {
         if (messages.length) onMessages(messages);
-      });
+      }).catch(error => onError?.(error));
     });
   }
 

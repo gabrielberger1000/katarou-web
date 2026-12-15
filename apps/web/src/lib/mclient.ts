@@ -1,4 +1,4 @@
-import { MessagingClient } from "./messaging";
+import type { MessagingClient } from "./messaging";
 import { deleteMessagingDb } from "./mstore";
 import { SupabaseTransport } from "./transport";
 import { supabase } from "./supabase";
@@ -16,9 +16,15 @@ export const messagingDbName = (uid: string) => `katarou-messaging-${uid}`;
 
 export function getMessaging(uid: string): Promise<MessagingClient> {
   if (cached && cached.uid === uid) return cached.client;
-  const transport = new SupabaseTransport(supabase, uid);
-  const client = MessagingClient.open(transport, messagingDbName(uid));
+  // Signing out and deleting local data also use this module. Load the
+  // libsignal bindings only when a member actually opens messaging.
+  const client: Promise<MessagingClient> = import("./messaging").then(({ MessagingClient }) => {
+    if (cached?.client !== client) throw new Error("Messaging session changed");
+    return MessagingClient.open(new SupabaseTransport(supabase, uid), messagingDbName(uid));
+  });
   cached = { uid, client };
+  // A transient registration failure must not poison every retry.
+  void client.catch(() => { if (cached?.client === client) cached = null; });
   return client;
 }
 

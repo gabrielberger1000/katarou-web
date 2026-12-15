@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { PageHeading, SignInPrompt } from "../ui/Editorial";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { PageState } from "../ui/PageState";
+import { Link, useLocation } from "react-router-dom";
 import {
-  CEFR_LEVELS,
+  AVATARS, BIO_MAX, CITY_MAX, CEFR_LEVELS,
   DEFAULT_PRACTICE,
   PracticeSchema,
   type PartnerSettings,
@@ -14,7 +16,6 @@ import {
   VISIBILITY,
   languageName,
   type CefrLevel,
-  type LearningLang,
   type ProfileInput,
   type Visibility,
 } from "@exchange/shared";
@@ -28,38 +29,48 @@ import {
   loadModeration,
   requestTriage,
   reviewMessageKey,
-  saveIntakeNote,
   type ReviewState,
 } from "../lib/triage";
-import { PracticeEditor } from "./PracticeEditor";
-import { BIO_MAX } from "./limits";
+import { AccountPreferences, PracticeEditor } from "./PracticeEditor";
+import { ProfilePreview } from "./ProfilePreview";
+import { ProfileAvatar } from "./ProfileAvatar";
+import { countryName, COUNTRY_CODES } from "./location";
+import "./profile.css";
 
-/** Compact ISO 3166-1 set for the country select; labels via Intl.DisplayNames. */
-const COUNTRY_CODES = [
-  "JP", "US", "GB", "FR", "DE", "ES", "IT", "PT", "BR", "AR", "MX", "CA", "AU",
-  "NZ", "KR", "CN", "TW", "HK", "SG", "TH", "VN", "ID", "IN", "PH", "MY", "RU",
-  "UA", "PL", "CZ", "AT", "CH", "NL", "BE", "SE", "NO", "DK", "FI", "IE", "GR",
-  "TR", "IL", "AE", "SA", "EG", "ZA", "NG", "KE", "CL", "CO", "PE",
-];
+function newProfile(): ProfileInput {
+  return {
+    handle: "p_" + crypto.randomUUID().replace(/-/g, "").slice(0, 14),
+    display_name: "", bio: null, country: null, city: null, avatar: null, timezone: null,
+    native_langs: [""], learning_langs: [{ code: "", level: null }], visibility: "hidden",
+  };
+}
 
-const emptyProfile: ProfileInput = {
-  handle: "",
-  display_name: "",
-  bio: null,
-  country: null,
-  timezone: null,
-  native_langs: [],
-  learning_langs: [{ code: "en", level: "A2" }],
-  visibility: "public",
+const defaults: PartnerSettings = {
+  practice: DEFAULT_PRACTICE, looking: true, email_locale: null, interests: [], welcomes_beginners: false,
 };
 
 export function ProfileEditorPage() {
+  const { t } = useI18n();
+  const { session, loading } = useAuth();
+  const [attempt, setAttempt] = useState(0);
+  if (loading) return <p className="page-loading" role="status">{t("pr.loading")}</p>;
+  if (!session) return <SignInPrompt title={t("pr.title")} description={t("pr.signInPrompt")} />;
+  return <Editor key={session.user.id + ":" + attempt} uid={session.user.id}
+    email={session.user.email} retry={() => setAttempt(n => n + 1)} />;
+}
+
+function Editor({ uid, email, retry }: { uid: string; email?: string; retry: () => void }) {
+  const { hash, key } = useLocation();
   const { t, locale } = useI18n();
-  const { session } = useAuth();
-  const [form, setForm] = useState<ProfileInput>(emptyProfile);
-  const [settings, setSettings] = useState<PartnerSettings>({
-    practice: DEFAULT_PRACTICE, looking: true, email_locale: null,
-  });
+  const [form, setForm] = useState<ProfileInput>(newProfile);
+  const [settings, setSettings] = useState<PartnerSettings>(defaults);
+  const preview = useRef<HTMLDialogElement>(null);
+  const errors = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const account = useRef<HTMLDetailsElement>(null);
+  const location = useRef<HTMLDetailsElement>(null);
+  const about = useRef<HTMLDetailsElement>(null);
+  const original = useRef({ form, settings });
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -86,21 +97,23 @@ export function ProfileEditorPage() {
   const [savedNatives, setSavedNatives] = useState<string[] | null>(null);
   const [nativesCooldown, setNativesCooldown] = useState(false);
 
-  const uid = session?.user.id;
 
   useEffect(() => {
-    if (!uid) return;
     let cancelled = false;
     // Both before the form opens: a moderation row arriving after the person
     // started typing would overwrite their intake note.
     void Promise.all([
       loadModeration(uid),
       supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
-      supabase.from("partner_settings").select("practice,looking,email_locale").eq("profile_id", uid).maybeSingle(),
+      supabase.from("partner_settings").select("practice,looking,email_locale,interests,welcomes_beginners").eq("profile_id", uid).maybeSingle(),
     ]).then(([m, { data, error }, prefs]) => {
       if (cancelled) return;
-      if (error || prefs.error) { setLoadFailed(true); return; }
-      setSettings(prefs.data ?? { practice: DEFAULT_PRACTICE, looking: true, email_locale: null });
+      if (error || prefs.error || (data && !m)) { setLoadFailed(true); return; }
+      const loaded = prefs.data ? {
+        ...prefs.data, practice: { ...DEFAULT_PRACTICE, formats: prefs.data.practice.formats },
+      } : defaults;
+      original.current.settings = loaded;
+      setSettings(loaded);
       if (m) {
         setIntake(m.intakeNote ?? "");
         setSavedIntake(m.intakeNote);
@@ -113,63 +126,63 @@ export function ProfileEditorPage() {
         setHasProfile(true);
         setProfileCreatedAt(data.created_at);
         setSavedNatives(data.native_langs);
-        setForm({
+        const profile: ProfileInput = {
           handle: data.handle,
           display_name: data.display_name,
           bio: data.bio,
-          country: data.country,
+          country: data.country, city: data.city ?? null, avatar: data.avatar ?? null,
           timezone: data.timezone,
           native_langs: data.native_langs,
           learning_langs: data.learning_langs,
           visibility: data.visibility,
-        });
-      } else {
-        // First visit: prefill from the browser; the person can clear it.
-        setForm((f) => ({
-          ...f,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
-        }));
+        };
+        original.current.form = profile;
+        setForm(profile);
       }
       setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
+    }).catch(() => { if (!cancelled) setLoadFailed(true); });
+    return () => { cancelled = true; };
   }, [uid]);
 
-  const countries = useMemo(() => {
-    const names = new Intl.DisplayNames(locale === "ja" ? "ja" : "en", { type: "region" });
-    return COUNTRY_CODES.map((c) => ({ code: c, label: names.of(c) ?? c })).sort((a, b) =>
-      a.label.localeCompare(b.label, locale === "ja" ? "ja" : "en"),
-    );
-  }, [locale]);
-
-  const timezones = useMemo(() => Array.from(new Set([
-    "UTC", ...Intl.supportedValuesOf("timeZone"), ...(form.timezone ? [form.timezone] : []),
-  ])), [form.timezone]);
-
-  const bioLen = (form.bio ?? "").length;
-  const bioOver = bioLen > BIO_MAX;
+  const countries = useMemo(() => COUNTRY_CODES.map(code => ({ code, label: countryName(code, locale) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale)), [locale]);
+  const languages = useMemo(() => LANGUAGES.map(({ code }) => ({ code, label: languageName(code, locale) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale)), [locale]);
+  const selected = new Set([...form.native_langs, ...form.learning_langs.map(l => l.code)]);
+  const bioLen = form.bio?.length ?? 0;
   const handleBad =
     zodErrors.includes("handle_format") || handleTaken;
-  const nativesBad =
-    zodErrors.includes("native_required") || zodErrors.includes("native_too_many") || nativesCooldown;
   // Display only: the trigger in 0011 decides.
   const nativesLock = profileCreatedAt ? nativeLangsLock(profileCreatedAt, nativesClock) : null;
   const nativesChanged = savedNatives !== null && !sameSet(form.native_langs, savedNatives);
   const intakeLen = intake.trim().length;
-  const intakeOver = intakeLen > INTAKE_NOTE_MAX;
-  const fieldErrCount = [handleBad, bioOver, nativesBad, intakeErr || intakeOver].filter(Boolean).length;
+  const needsNote = intakeRequired && form.visibility !== "hidden";
+  const hasError = zodErrors.length > 0 || handleTaken || nativesCooldown || intakeErr;
+  useEffect(() => {
+    if (!hasError) return;
+    if ((handleBad || (intakeErr && savedIntake)) && account.current) account.current.open = true;
+    if (zodErrors.includes("city_format") && location.current) location.current.open = true;
+    errors.current?.focus();
+  }, [hasError, handleBad, intakeErr, savedIntake, zodErrors]);
 
-  function toggleNative(code: string) {
-    setForm((f) => ({
-      ...f,
-      native_langs: f.native_langs.includes(code)
-        ? f.native_langs.filter((c) => c !== code)
-        : [...f.native_langs, code],
-    }));
-    setNativesCooldown(false);
+  function patch(fields: Partial<ProfileInput>) {
+    setForm({ ...form, ...fields });
+  }
+
+  function clearFeedback() {
     setSavedNow(false);
+    setCheckedThisVisit(false);
+    setZodErrors([]);
+    setIntakeErr(false);
+    setHandleTaken(false);
+  }
+
+  function discard() {
+    clearFeedback();
+    setNativesCooldown(false);
+    setForm(original.current.form);
+    setSettings(original.current.settings);
+    setIntake(savedIntake ?? "");
   }
 
   function restoreNatives() {
@@ -177,49 +190,43 @@ export function ProfileEditorPage() {
     setNativesCooldown(false);
   }
 
-  function setLearning(i: number, patch: Partial<LearningLang>) {
-    setForm((f) => ({
-      ...f,
-      learning_langs: f.learning_langs.map((l, idx) => (idx === i ? { ...l, ...patch } : l)),
-    }));
-    setSavedNow(false);
-  }
-
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!uid || bioOver) return;
+    if (saving) return;
     setZodErrors([]);
     setHandleTaken(false);
     setNativesCooldown(false);
 
     const cleaned: ProfileInput = {
       ...form,
+      display_name: form.display_name.trim(),
+      city: form.city?.trim() || null,
+      native_langs: form.native_langs.filter(Boolean),
+      learning_langs: form.learning_langs.filter(l => l.code),
       bio: form.bio?.trim() ? form.bio.trim() : null,
       country: form.country?.trim() ? form.country.trim().toUpperCase() : null,
       timezone: form.timezone?.trim() ? form.timezone.trim() : null,
     };
     const parsed = ProfileInputSchema.safeParse(cleaned);
     const note = intake.trim();
-    const noteBad = (intakeRequired && !note) || note.length > INTAKE_NOTE_MAX;
+    const noteBad = (needsNote && !note) || note.length > INTAKE_NOTE_MAX;
     setIntakeErr(noteBad);
     if (!parsed.success) {
-      setZodErrors(parsed.error.issues.map((i) => i.message));
+      if (parsed.error.issues.some(issue => issue.path[0] === "bio") && about.current) about.current.open = true;
+      setZodErrors(parsed.error.issues.map(issue => issue.path[0] === "city" ? "city_format" : issue.message));
       return;
     }
     if (noteBad) return;
-    if (settings.practice.slots.length && !cleaned.timezone) {
-      setZodErrors([t("practice.needZone")]);
-      return;
-    }
     if (!PracticeSchema.safeParse(settings.practice).success) {
-      setZodErrors([t("practice.invalid")]);
+      setZodErrors(["practice.invalid"]);
       return;
     }
 
     setSaving(true);
     try {
       const { data: saved, error } = await supabase.rpc("save_partner_profile", {
-        p_profile: parsed.data, p_settings: settings,
+        p_profile: parsed.data,
+        p_settings: { ...settings, ...((note || null) !== savedIntake && { intake_note: note || null }) },
       });
       if (error) {
         // 23505: the handle is in use, or was retired with a deleted account
@@ -231,66 +238,54 @@ export function ProfileEditorPage() {
           setNativesCooldown(true);
           const fresh = await loadModeration(uid);
           if (fresh) setNativesClock(fresh.nativeLangsClock);
-        } else setZodErrors([error.message]);
+        } else setZodErrors(["pr.saveFailed"]);
         return;
       }
       setHasProfile(true);
       if (saved) setProfileCreatedAt(saved);
       setSavedNatives(parsed.data.native_langs);
 
-      // The moderation row exists once the profile does (0010's trigger).
-      const newNote = note || null;
-      if (newNote !== savedIntake) {
-        const { error: noteError } = await saveIntakeNote(uid, newNote);
-        if (noteError) {
-          setZodErrors([noteError.message]);
-          return;
-        }
-        setSavedIntake(newNote);
-      }
+      original.current = { form: parsed.data, settings };
+      setForm(parsed.data);
+      setIntake(note);
+      setSavedIntake(note || null);
       setSavedNow(true);
 
       // A text change sent the profile back to pending (0017). Ask for the
       // screening now; if this call fails, the sweep screens it shortly.
-      const m = await loadModeration(uid);
+      const m = await loadModeration(uid).catch(() => null);
       let state: ReviewState | null = m && { status: m.status, reason: m.reason };
       if (m) {
         setIntakeRequired(m.intakeRequired);
         setHold({ hidden: m.hidden, paused: m.paused });
         setNativesClock(m.nativeLangsClock);
       }
-      if (state?.status === "pending" && state.reason !== "intake_missing") {
+      if ((note || !m?.intakeRequired) && state?.status === "pending" && state.reason !== "intake_missing") {
         setChecking(true);
-        state = (await requestTriage()) ?? state;
+        state = (await requestTriage().catch(() => null)) ?? state;
       }
       setReview(state);
       setCheckedThisVisit(true);
+    } catch {
+      setZodErrors(["pr.saveFailed"]);
     } finally {
       setChecking(false);
       setSaving(false);
     }
   }
 
-  if (!session)
-    return (
-      <div className="profile-wrap">
-        <p className="muted">{t("pr.signInPrompt")}</p>
-      </div>
-    );
-  if (loadFailed) return <p className="profile-wrap" role="alert">{t("practice.loadError")}</p>;
-  if (loading)
-    return (
-      <div className="profile-wrap">
-        <p className="muted">{t("pr.loading")}</p>
-      </div>
-    );
+  useEffect(() => {
+    if (loading || hash !== "#account" || !account.current) return;
+    account.current.open = true;
+    const summary = account.current.querySelector("summary");
+    summary?.focus({ preventScroll: true });
+    // Center the heading, not the entire open disclosure. Leave room for
+    // keyboard navigation back through the preceding optional controls.
+    summary?.scrollIntoView({ block: "center" });
+  }, [loading, hash, key]);
 
-  // Deduplicated: the name and the bio can break the same text rule.
-  const genericErrors = [
-    ...new Set(
-      zodErrors.filter((m) => !["handle_format", "native_required", "native_too_many"].includes(m)),
-    ),
-  ];
+  if (loadFailed) return <PageState title={t("pr.title")} message={t("support.profile")} retry={retry} />;
+  if (loading) return <p className="page-loading" role="status">{t("pr.loading")}</p>;
 
   // The screening result. Only a problem is worth showing on arrival; after a
   // save in this visit, it shows by the Save button, approval included.
@@ -298,7 +293,7 @@ export function ProfileEditorPage() {
     <div className="review-note mt16" role="status">
       {t("rv.checking")}
     </div>
-  ) : review && (checkedThisVisit || review.status !== "approved") ? (
+  ) : review && !(review.status === "pending" && intakeRequired && !savedIntake) && (checkedThisVisit || review.status !== "approved") ? (
     <div className={`review-note ${review.status} mt16`} role="status">
       {t(reviewMessageKey(review))}
     </div>
@@ -331,310 +326,195 @@ export function ProfileEditorPage() {
   const cooldownUntil =
     nativesLock?.kind === "locked" ? nativesLock.until : nativesLock?.kind === "grace" ? nativesLock.next : null;
 
-  return (
-    <div className="profile-wrap">
-      <form className="profile-card" onSubmit={save}>
-        <div className="phead">
-          <h3>{t("pr.title")}</h3>
-          {fieldErrCount > 0 ? (
-            <span className="err-note">{t("pr.errCount", { n: fieldErrCount })}</span>
-          ) : savedNow ? (
-            <span className="saved-note">✓ {t("pr.saved")}</span>
-          ) : null}
-        </div>
-        {holdNote}
-        {!checkedThisVisit && reviewNote}
+  function languageFields(native: boolean) {
+    const codes = native ? form.native_langs : form.learning_langs.map(l => l.code);
+    const locked = native && nativesLocked;
+    const label = t(native ? "pr.natives" : "pr.learn");
+    function change(index: number, code: string | null) {
+      const next = [...codes];
+      if (code === null) next.splice(index, 1);
+      else next[index] = code;
+      if (native) {
+        setNativesCooldown(false);
+        patch({ native_langs: next });
+      } else {
+        patch({ learning_langs: next.map(c => form.learning_langs.find(l => l.code === c) ?? { code: c, level: null }) });
+      }
+    }
+    return <fieldset disabled={locked}>
+      <legend>{label}</legend>
+      {codes.map((code, i) => <div key={i} className="ep-row">
+        <select aria-label={label + " " + (i + 1)} value={code} onChange={e => change(i, e.target.value)}>
+          <option value="">{t("pr.choose")}</option>
+          {languages.map(l => <option disabled={l.code !== code && selected.has(l.code)}
+            key={l.code} value={l.code}>{l.label}</option>)}
+        </select>
+        {!locked && codes.length > 1 && <button type="button" className="ep-remove"
+          aria-label={t("pr.removeLanguage", { language: languageName(code, locale) || label })}
+          onClick={() => { clearFeedback(); change(i, null); }}>×</button>}
+      </div>)}
+      {!locked && codes.length < (native ? 4 : 6) && !codes.includes("") &&
+        <button type="button" className="ep-link" onClick={() => change(codes.length, "")}>
+          + {t("pr.addLang")}
+        </button>}
+    </fieldset>;
+  }
 
-        <div className="grid-2 mt22">
-          <label className="field">
-            <span className="lab">{t("pr.handle")}</span>
-            <span className={`handle-box${handleBad ? " err" : ""}`}>
-              <span className="at" aria-hidden="true">
-                @
-              </span>
-              <input
-                value={form.handle}
-                onChange={(e) => {
-                  setForm({ ...form, handle: e.target.value.toLowerCase() });
-                  setHandleTaken(false);
-                  setSavedNow(false);
-                }}
-                placeholder="aiko_tanaka"
-              />
-            </span>
-            <span className={`hint${handleBad ? " err" : ""}`}>
-              {handleTaken
-                ? t("pr.handleTaken")
-                : zodErrors.includes("handle_format")
-                  ? t("validation.handle_format")
-                  : t("pr.handleHint")}
-            </span>
-          </label>
-          <label className="field">
-            <span className="lab">{t("pr.name")}</span>
-            <input
-              className="input"
-              value={form.display_name}
-              onChange={(e) => {
-                setForm({ ...form, display_name: e.target.value });
-                setSavedNow(false);
-              }}
-            />
-            <span className="hint">{t("pr.nameHint")}</span>
-          </label>
-        </div>
-
-        {/* decision-3: no photo upload, and the profile says why. */}
-        <p className="photo-note">{t("pr.noPhotos")}</p>
-
-        <label className="field mt16">
-          <span className="lab">{t("pr.bio")}</span>
-          <textarea
-            className={`input${bioOver ? " err" : ""}`}
-            value={form.bio ?? ""}
-            placeholder={t("pr.bioPlaceholder")}
-            onChange={(e) => {
-              setForm({ ...form, bio: e.target.value });
-              setSavedNow(false);
-            }}
-          />
-          <span className={`bio-count${bioOver ? " over" : ""}`}>
-            {bioLen}/{BIO_MAX}
-          </span>
-          {bioOver ? (
-            <span className="field-err">{t("pr.bioErr", { max: BIO_MAX })}</span>
-          ) : (
-            <span className="hint">{t("pr.bioHint", { max: BIO_MAX })}</span>
-          )}
-        </label>
-
-        <label className="field mt16">
-          <span className="lab">
-            {t("pr.intake")}
-            {!intakeRequired && <span className="lab-opt"> {t("pr.intakeOptional")}</span>}
-          </span>
-          <textarea
-            className={`input${intakeErr || intakeOver ? " err" : ""}`}
-            value={intake}
-            onChange={(e) => {
-              setIntake(e.target.value);
-              setIntakeErr(false);
-              setSavedNow(false);
-            }}
-          />
-          <span className={`bio-count${intakeOver ? " over" : ""}`}>
-            {intakeLen}/{INTAKE_NOTE_MAX}
-          </span>
-          <span className={`hint${intakeErr || intakeOver ? " err" : ""}`}>
-            {intakeErr || intakeOver ? t("pr.intakeErr", { max: INTAKE_NOTE_MAX }) : t("pr.intakeHint")}
-          </span>
-        </label>
-
-        <div className="grid-2 mt16">
-          <label className="field">
-            <span className="lab">{t("pr.country")}</span>
-            <span className="sel">
-              <select
-                value={form.country ?? ""}
-                onChange={(e) => {
-                  setForm({ ...form, country: e.target.value || null });
-                  setSavedNow(false);
-                }}
-              >
-                <option value="">{t("pr.countryNone")}</option>
-                {countries.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
+  const option = (label: MessageKey) => <summary>{t(label)}<small>{t("pr.optional")}</small></summary>;
+  const noteField = <label className="ep-field">
+    {t("pr.intake")}
+    <span className="ep-hint">{t("pr.intakeHint")}</span>
+    <textarea name="intake" value={intake} rows={3} dir="auto" maxLength={INTAKE_NOTE_MAX}
+      aria-invalid={intakeErr} onChange={e => setIntake(e.target.value)} />
+    <span className="ep-counter">{intakeLen} / {INTAKE_NOTE_MAX}</span>
+  </label>;
+  const previewCard = <ProfilePreview profile={form} settings={settings} />;
+  const visible = form.visibility !== "hidden";
+  const explainCopies = visible || original.current.form.visibility !== "hidden";
+  const askForNote = needsNote && !savedIntake;
+  return <div className="editorial-profile">
+    <PageHeading title={t("pr.title")} description={t("pr.intro")}>
+      <Link className="link-inline" to="#account">{t("pr.account")} <span aria-hidden="true">↓</span></Link>
+    </PageHeading>
+    <div className="ep-layout">
+      <div>
+        <form className="ep-panel" onSubmit={save} onChange={clearFeedback}
+          onFocus={event => {
+            const bar = actions.current;
+            const field = event.target;
+            if (!bar || bar.contains(field) || !field.matches(":focus-visible")) return;
+            // Browsers can tab to a control that is in the viewport but
+            // obscured by the sticky Save row, especially on a short phone.
+            const { top, bottom } = bar.getBoundingClientRect();
+            const bounds = field.getBoundingClientRect();
+            if (bounds.top < bottom && bounds.bottom > top) field.scrollIntoView({ block: "center" });
+          }}>
+          <fieldset disabled={saving}>
+            {holdNote}
+            {!checkedThisVisit && reviewNote}
+            <label className="ep-field">
+              {t("pr.name")}
+              <input name="display_name" dir="auto" autoComplete="nickname" maxLength={50}
+                value={form.display_name} onChange={e => patch({ display_name: e.target.value })} />
+            </label>
+            <div className="ep-columns">{languageFields(true)}{languageFields(false)}</div>
+            <p className="ep-hint">{nativesHint}</p>
+            <label className="ep-field">
+              {t("pr.vis")}
+              <select name="visibility" value={form.visibility}
+                onChange={e => patch({ visibility: e.target.value as Visibility })}>
+                {[...VISIBILITY].reverse().map(v => <option key={v} value={v}>{t(visName(v))}</option>)}
               </select>
-            </span>
-          </label>
-          <label className="field">
-            <span className="lab">{t("pr.tz")}</span>
-            <span className="sel">
-              <select
-                value={form.timezone ?? ""}
-                onChange={(e) => {
-                  setForm({ ...form, timezone: e.target.value || null });
-                  setSavedNow(false);
-                }}
-              >
-                <option value="">{t("pr.tzNone")}</option>
-                {timezones.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </label>
-        </div>
-
-        <div className="mt20">
-          <span className="lab" style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--ink-2)" }}>
-            {t("pr.natives")}
-          </span>
-          <span className="natives-hint">{nativesHint}</span>
-          <div className={`natives-grid${nativesLocked ? " locked" : ""}`}>
-            {LANGUAGES.map((l) => (
-              <label className="native-card" key={l.code}>
-                <input
-                  type="checkbox"
-                  checked={form.native_langs.includes(l.code)}
-                  disabled={nativesLocked}
-                  onChange={() => toggleNative(l.code)}
-                />
-                <span lang={l.code}>{l.autonym}</span>
-              </label>
-            ))}
-          </div>
-          {nativesCooldown ? (
-            <span className="field-err">
-              {cooldownUntil
+            </label>
+            <p className="ep-hint">{t(visDesc(form.visibility))} {explainCopies && t("pr.copies")}</p>
+            {visible && !settings.looking && <p className="review-note">{t("pr.paused")}</p>}
+            {askForNote && noteField}
+            {hasError && <div role="alert" className="err-banner mt16" tabIndex={-1} ref={errors}>
+              {handleTaken && <p>{t("pr.handleTaken")}</p>}
+              {intakeErr && <p>{t("pr.intakeErr", { max: INTAKE_NOTE_MAX })}</p>}
+              {nativesCooldown && <p>{cooldownUntil
                 ? t("pr.nativesCooldownErr", { until: when(cooldownUntil) })
                 : t("pr.nativesCooldownErrNoDate")}{" "}
-              <button type="button" className="link-inline" onClick={restoreNatives}>
-                {t("pr.nativesRestore")}
+                <button type="button" className="ep-link" onClick={restoreNatives}>{t("pr.nativesRestore")}</button>
+              </p>}
+              {[...new Set(zodErrors)].map(m => <p key={m}>{mapGeneric(m, t)}</p>)}
+            </div>}
+            <div className="ep-actions" ref={actions}>
+              <button type="button" className="btn-quiet ep-mobile" onClick={() => preview.current?.showModal()}>
+                {t("pr.preview")}
               </button>
-            </span>
-          ) : (
-            nativesBad && (
-              <span className="field-err">
-                {t(
-                  `validation.${zodErrors.includes("native_too_many") ? "native_too_many" : "native_required"}` as MessageKey,
-                )}
-              </span>
-            )
-          )}
-        </div>
-
-        <div className="mt20">
-          <span className="lab" style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--ink-2)" }}>
-            {t("pr.learn")}
-          </span>
-          <div className="learn-col">
-            {form.learning_langs.map((l, i) => (
-              <div className="learn-row" key={i}>
-                <span className="sel lang">
-                  <select value={l.code} onChange={(e) => setLearning(i, { code: e.target.value })}>
-                    {LANGUAGES.map((lang) => (
-                      <option key={lang.code} value={lang.code}>
-                        {languageLabel(lang.code, locale)}
-                      </option>
-                    ))}
+              <button type="submit" className="btn-primary">{t(savedNow ? "pr.saved" : "pr.save")}</button>
+              <button type="button" className="ep-link" onClick={discard}>{t("pr.discard")}</button>
+            </div>
+            {savedNow && <p className="ep-saved" role="status">{t(!visible && intakeRequired && !savedIntake ? "pr.privateSaved" : "pr.savedJustNow")}</p>}
+            {checkedThisVisit && reviewNote}
+            <details ref={location}>
+              {option("pr.location")}
+              <p className="ep-hint">{t("pr.locationHint")} {!explainCopies && t("pr.copies")}</p>
+              <div className="ep-columns">
+                <label className="ep-field">{t("pr.country")}
+                  <select name="country" value={form.country ?? ""} onChange={e => patch({ country: e.target.value || null })}>
+                    <option value="">{t("pr.countryNone")}</option>
+                    {form.country && !COUNTRY_CODES.includes(form.country) && <option>{form.country}</option>}
+                    {countries.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
                   </select>
-                </span>
-                <span className="sel lvl">
-                  <select
-                    value={l.level}
-                    onChange={(e) => setLearning(i, { level: e.target.value as CefrLevel })}
-                  >
-                    {CEFR_LEVELS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        {lvl}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-                {form.learning_langs.length > 1 && (
-                  <button
-                    type="button"
-                    className="x-btn"
-                    aria-label="remove"
-                    onClick={() => {
-                      setForm((f) => ({
-                        ...f,
-                        learning_langs: f.learning_langs.filter((_, idx) => idx !== i),
-                      }));
-                      setSavedNow(false);
-                    }}
-                  >
-                    ✕
-                  </button>
-                )}
+                </label>
+                <label className="ep-field">{t("pr.city")}
+                  <input name="city" maxLength={CITY_MAX} dir="auto" value={form.city ?? ""}
+                    onChange={e => patch({ city: e.target.value || null })} />
+                </label>
               </div>
-            ))}
-            {form.learning_langs.length < 6 && (
-              <button
-                type="button"
-                className="btn-quiet"
-                style={{ alignSelf: "flex-start", height: 36 }}
-                onClick={() => {
-                  setForm((f) => ({
-                    ...f,
-                    learning_langs: [...f.learning_langs, { code: "es", level: "A1" }],
-                  }));
-                  setSavedNow(false);
-                }}
-              >
-                ＋ {t("pr.addLang")}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <PracticeEditor settings={settings} zone={form.timezone}
-          onChange={value => { setSettings(value); setSavedNow(false); }} />
-
-        <div className="mt20">
-          <span className="lab" style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--ink-2)" }}>
-            {t("pr.vis")}
-          </span>
-          <div className="vis-col">
-            {VISIBILITY.map((v) => (
-              <label key={v} className={`vis-card${form.visibility === v ? " on" : ""}`}>
-                <input
-                  type="radio"
-                  name="visibility"
-                  checked={form.visibility === v}
-                  onChange={() => {
-                    setForm({ ...form, visibility: v });
-                    setSavedNow(false);
-                  }}
-                />
-                <span>
-                  <span className="vt">{t(visName(v))}</span>
-                  <span className="vd">{t(visDesc(v))}</span>
-                </span>
+              {original.current.form.timezone && <label className="ep-field">{t("pr.tz")}
+                <select name="timezone" value={form.timezone ?? ""} onChange={e => patch({ timezone: e.target.value || null })}>
+                  <option value="">{t("pr.tzNone")}</option>
+                  {[...new Set([original.current.form.timezone, "UTC", ...Intl.supportedValuesOf("timeZone")])]
+                    .map(zone => <option key={zone}>{zone}</option>)}
+                </select>
+              </label>}
+            </details>
+            <details>
+              {option("pr.preferences")}
+              <PracticeEditor settings={settings} onChange={setSettings} />
+              {form.learning_langs.map(({ code, level }, i) => code && <label key={code} className="ep-field">
+                {t("pr.learningLevel", { language: languageName(code, locale) })}
+                <select value={level ?? ""} onChange={e => patch({ learning_langs: form.learning_langs.map((l, j) =>
+                  j === i ? { ...l, level: (e.target.value || null) as CefrLevel | null } : l) })}>
+                  <option value="">{t("pr.noLevel")}</option>
+                  {CEFR_LEVELS.map(l => <option key={l}>{l}</option>)}
+                </select>
+              </label>)}
+            </details>
+            <details ref={about}>
+              {option("pr.bio")}
+              <label className="ep-field">
+                <textarea name="bio" aria-label={t("pr.bio")} dir="auto" rows={6} value={form.bio ?? ""}
+                  maxLength={BIO_MAX} onChange={e => patch({ bio: e.target.value || null })} />
+                <span className="ep-counter">{bioLen} / {BIO_MAX}</span>
               </label>
-            ))}
-          </div>
-        </div>
-
-        {genericErrors.length > 0 && (
-          <div className="err-banner mt20">
-            {genericErrors.map((m) => (
-              <div key={m}>{mapGeneric(m, t)}</div>
-            ))}
-          </div>
-        )}
-
-        <p className="screen-notice">
-          {t("pr.screenNotice")} <Link to="/privacy#screening">{t("pr.screenMore")}</Link>
-        </p>
-
-        <div className="save-row">
-          <button className="btn-primary" disabled={saving || bioOver || intakeOver}>
-            {t("pr.save")}
-          </button>
-          <span className="save-hint">
-            {bioOver || fieldErrCount > 0
-              ? t("pr.fixErrors")
-              : savedNow
-                ? t("pr.savedJustNow")
-                : ""}
-          </span>
-        </div>
-        {checkedThisVisit && reviewNote}
-
-        {/* Request credits (TASK-10): nothing unless credits are required. */}
-        {uid && hasProfile && <CreditSection />}
-
-        {uid && <DeleteAccountSection uid={uid} hasProfile={hasProfile} />}
-      </form>
+            </details>
+            <details>
+              {option("pr.avatar")}
+              <div className="ep-avatars">
+                {[null, ...AVATARS].map(a => <label key={a ?? "initial"}>
+                  <input type="radio" name="avatar" checked={form.avatar === a}
+                    aria-label={t(`avatar.${a ?? "initial"}`)} onChange={() => patch({ avatar: a })} />
+                  <ProfileAvatar avatar={a} name={form.display_name} />
+                </label>)}
+              </div>
+            </details>
+            <details id="account" ref={account}>
+              <summary>{t("pr.account")}</summary>
+              {email && <div className="account-email">
+                <strong>{t("account.email")}</strong>
+                <div dir="ltr">{email}</div>
+                <p className="ep-hint">{t("account.private")}</p>
+              </div>}
+              <label className="ep-field">{t("pr.handle")}
+                <input name="handle" dir="ltr" autoCapitalize="none" autoCorrect="off" aria-invalid={handleBad}
+                  value={form.handle} onChange={e => patch({ handle: e.target.value })} />
+              </label>
+              <p className="ep-hint">{t("pr.handleHint")}</p>
+              <AccountPreferences settings={settings} onChange={setSettings} />
+              {!askForNote && noteField}
+            </details>
+            <p className="ep-hint ep-notice">{t("pr.screenNotice")} <Link to="/privacy#screening">{t("pr.screenMore")}</Link></p>
+          </fieldset>
+        </form>
+        {hasProfile && <CreditSection />}
+        <DeleteAccountSection uid={uid} hasProfile={hasProfile} />
+      </div>
+      <aside className="ep-desktop" aria-label={t("pr.preview")}>
+        <p>{t("pr.preview")}</p>
+        {previewCard}
+      </aside>
     </div>
-  );
+    <dialog className="ep-dialog" ref={preview} aria-label={t("pr.preview")}>
+      <div className="ep-row">{t("pr.preview")}
+        <button type="button" className="btn-quiet" onClick={() => preview.current?.close()}>{t("pr.close")}</button>
+      </div>
+      {previewCard}
+    </dialog>
+  </div>;
 }
 
 /** The same languages, in any order (0011 compares sets). */
@@ -657,8 +537,6 @@ function visDesc(v: Visibility): MessageKey {
 
 const CODES = new Set<string>(PROFILE_VALIDATION_CODES);
 function mapGeneric(message: string, t: (k: MessageKey, p?: Record<string, string | number>) => string) {
-  return CODES.has(message) ? t(`validation.${message}` as MessageKey) : message;
-}
-function languageLabel(code: string, locale: "ja" | "en") {
-  return languageName(code, locale);
+  if (message === "pr.saveFailed" || message === "practice.invalid") return t(message);
+  return CODES.has(message) ? t(`validation.${message}` as MessageKey) : t("validation.generic");
 }

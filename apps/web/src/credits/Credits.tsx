@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n, type MessageKey } from "../i18n";
 import { REQUEST_PACK } from "../legal/legal";
 import { loadCreditStatus, loadPackBlocker, loadPurchaseStatus, startCheckout, type PurchaseStatus } from "../lib/credits";
@@ -17,7 +17,6 @@ import {
 // Request-credit pieces (TASK-10). Each draws nothing unless the database says
 // credits are required (get_request_credit_status / request_pack_blocker), so
 // while require_request_credits is off no counter or button appears anywhere.
-// No prototype screen: these reuse the quiet notes and buttons already here.
 
 /** The member's own credit status; null until read, or if it can't be. */
 function useCreditStatus(enabled: boolean): CreditStatus | null {
@@ -50,6 +49,7 @@ export function BuyPack({ sayFree = true }: { sayFree?: boolean }) {
   const { t, locale } = useI18n();
   // undefined: not read yet. null: may buy. A string: request_pack_blocker's code.
   const [blocker, setBlocker] = useState<string | null | undefined>(undefined);
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
 
@@ -68,15 +68,22 @@ export function BuyPack({ sayFree = true }: { sayFree?: boolean }) {
   if (reason) return <p className="pack-note reason">{t(reason)}</p>;
 
   async function buy() {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError(null);
-    const answer = await startCheckout();
-    if ("url" in answer) {
-      window.location.assign(answer.url);
-      return; // stay busy while the browser leaves
+    try {
+      const answer = await startCheckout();
+      if ("url" in answer) {
+        window.location.assign(answer.url);
+        return; // stay busy while the browser leaves
+      }
+      setError(checkoutErrorKey(answer.error));
+    } catch {
+      setError("cr.err.failed");
     }
+    pending.current = false;
     setBusy(false);
-    setError(checkoutErrorKey(answer.error));
   }
 
   return (
@@ -106,7 +113,7 @@ export function CreditSection() {
   return (
     <div className="credit-zone">
       <div className="cz-head">
-        <span className="cz-title">{t("cr.title")}</span>
+        <h2 className="cz-title">{t("cr.title")}</h2>
         <CreditCount status={status} />
       </div>
       <p className="cz-blurb">{t("cr.blurb")}</p>
@@ -115,7 +122,7 @@ export function CreditSection() {
   );
 }
 
-function PackOption({ status, sayFree }: { status: CreditStatus | null; sayFree?: boolean }) {
+export function PackOption({ status, sayFree }: { status: CreditStatus | null; sayFree?: boolean }) {
   const { t } = useI18n();
   if (status?.required && status.balance < 0) return <p className="pack-note reason">{t("cr.err.offset")}</p>;
   return offerPack(status) ? <BuyPack sayFree={sayFree} /> : null;

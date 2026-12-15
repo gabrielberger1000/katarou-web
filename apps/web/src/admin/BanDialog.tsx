@@ -20,6 +20,7 @@ export function BanDialog({
   onBanned: (result: BanResult) => void;
 }) {
   const { t } = useI18n();
+  const pending = useRef(false);
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,17 +28,22 @@ export function BanDialog({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#adm-ban-title")?.focus();
+    }
   }, []);
 
   async function confirm() {
-    if (busy || !reason.trim()) return;
+    if (pending.current || !reason.trim()) return;
+    pending.current = true;
     setBusy(true);
     setError(null);
     try {
       onBanned(await banMember(memberId, reason));
     } catch (e) {
       setError(e instanceof AdminActionError ? e.code : "failed");
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -47,10 +53,10 @@ export function BanDialog({
       ref={ref}
       className="dialog"
       onClose={onClose}
-      onCancel={(e) => busy && e.preventDefault()}
+      onCancel={(e) => pending.current && e.preventDefault()}
       aria-labelledby="adm-ban-title"
     >
-      <h3 id="adm-ban-title">{t("adm.banTitle", { who })}</h3>
+      <h3 id="adm-ban-title" tabIndex={-1}>{t("adm.banTitle", { who })}</h3>
       <p className="dlabel">{t("adm.banWhat")}</p>
       <ul className="dlist">
         <li>{t("adm.ban1")}</li>
@@ -62,6 +68,7 @@ export function BanDialog({
         <span className="lab">{t("adm.banReason")}</span>
         <textarea
           className="input"
+          disabled={busy}
           rows={3}
           maxLength={AUDIT_NOTE_MAX}
           value={reason}
@@ -74,7 +81,7 @@ export function BanDialog({
         </p>
       )}
       <div className="dactions">
-        <button type="button" className="btn-quiet sm34" disabled={busy} onClick={onClose}>
+        <button type="button" className="btn-quiet sm34" disabled={busy} onClick={() => ref.current?.close()}>
           {t("adm.cancel")}
         </button>
         <button

@@ -7,8 +7,8 @@ export const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 export type CefrLevel = (typeof CEFR_LEVELS)[number];
 
 export const cefrRank = (l: CefrLevel): number => CEFR_LEVELS.indexOf(l);
-export const cefrAtLeast = (level: CefrLevel, min: CefrLevel): boolean =>
-  cefrRank(level) >= cefrRank(min);
+export const cefrAtLeast = (level: CefrLevel | null, min: CefrLevel): boolean =>
+  level !== null && cefrRank(level) >= cefrRank(min);
 
 const KNOWN_LANG_CODES = new Set(LANGUAGES.map((l) => l.code));
 
@@ -33,6 +33,8 @@ export const PROFILE_VALIDATION_CODES = [
   "display_name_too_long",
   "bio_too_long",
   "country_format",
+  "city_format",
+  "languages_distinct",
   "timezone_invalid",
   "language_unknown",
   "native_required",
@@ -58,9 +60,14 @@ const screenProfileText = (text: string, ctx: z.RefinementCtx) => {
 
 export const LearningLangSchema = z.object({
   code: z.string().refine((c) => KNOWN_LANG_CODES.has(c), "language_unknown"),
-  level: z.enum(CEFR_LEVELS),
+  level: z.enum(CEFR_LEVELS).nullable(),
 });
 export type LearningLang = z.infer<typeof LearningLangSchema>;
+
+export const BIO_MAX = 1000;
+export const CITY_MAX = 80;
+export const AVATARS = ["orange", "film", "map", "book", "music", "plant", "town", "cup"] as const;
+export type Avatar = (typeof AVATARS)[number];
 
 export const VISIBILITY = ["public", "members", "hidden"] as const;
 export type Visibility = (typeof VISIBILITY)[number];
@@ -68,7 +75,7 @@ export type Visibility = (typeof VISIBILITY)[number];
 /**
  * What a user may write about themselves. Sync: these fields plus `id` are the
  * only profile columns the owner may insert or update (column grants in
- * 0009_server_owned_fields.sql). A new field here needs adding to both grants,
+ * 0009 and 0035). A new field here needs adding to both grants,
  * or saves fail with 42501.
  */
 export const ProfileInputSchema = z.object({
@@ -78,7 +85,11 @@ export const ProfileInputSchema = z.object({
     .min(1, "display_name_required")
     .max(50, "display_name_too_long")
     .superRefine(screenProfileText),
-  bio: z.string().max(1000, "bio_too_long").superRefine(screenProfileText).nullable(),
+  avatar: z.enum(AVATARS).nullable().default(null),
+  city: z.string().trim().min(1, "city_format").max(CITY_MAX, "city_format")
+    .regex(/\p{L}/u, "city_format").regex(/^[^\p{Cc}@:/]+$/u, "city_format")
+    .superRefine(screenProfileText).nullable().default(null),
+  bio: z.string().max(BIO_MAX, "bio_too_long").superRefine(screenProfileText).nullable(),
   country: z
     .string()
     .length(2, "country_format")
@@ -95,7 +106,8 @@ export const ProfileInputSchema = z.object({
     .min(1, "learning_required")
     .max(6, "learning_too_many"),
   visibility: z.enum(VISIBILITY),
-});
+}).refine(p => new Set([...p.native_langs, ...p.learning_langs.map(l => l.code)]).size ===
+  p.native_langs.length + p.learning_langs.length, "languages_distinct");
 export type ProfileInput = z.infer<typeof ProfileInputSchema>;
 
 /** Full row as stored (id + timestamps added by the DB). */

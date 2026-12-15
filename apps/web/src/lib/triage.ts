@@ -9,7 +9,7 @@ import type { MessageKey } from "../i18n";
 import { supabase } from "./supabase";
 
 // The member's side of profile screening (TASK-5). The database decides the
-// review status (migration 0017); this only reads it, saves the intake note
+// review status (migration 0017); this only reads it
 // and asks the triage-profile Edge Function to screen the member's own
 // profile right after a save. The sweep screens it anyway if that call fails.
 
@@ -55,11 +55,6 @@ export async function loadModeration(uid: string): Promise<ModerationView | null
     paused: data.requests_paused === true,
     nativeLangsClock: data.native_langs_updated_at ?? null,
   };
-}
-
-/** The one moderation column a member writes (0010's column grant). */
-export async function saveIntakeNote(uid: string, note: string | null) {
-  return supabase.from("profile_moderation").update({ intake_note: note }).eq("profile_id", uid);
 }
 
 /** Screens the caller's own profile now. Null when the call failed (the sweep will retry). */

@@ -1,63 +1,89 @@
 import { useState } from "react";
-import { DURATIONS, FORMATS, FREQUENCIES } from "@exchange/shared";
+import { CEFR_LEVELS, FORMATS, INTERESTS, languageName } from "@exchange/shared";
 import { useI18n } from "../i18n";
 import type { DirectoryFilters } from "../lib/search";
+import { countryName } from "../profile/location";
+import { DirectoryDialog } from "./DirectoryDialog";
 
-export function PracticeFilters({ filters: f, change, members, hasHours }: {
+export type Refinements = Omit<DirectoryFilters, "theyWant" | "theySpeak" | "text">;
+
+interface Props {
   filters: DirectoryFilters;
-  change: (f: DirectoryFilters) => void;
+  change: (next: DirectoryFilters) => void;
   members: boolean;
-  hasHours: boolean;
+  hasProfile: boolean;
+  countries: string[];
+  cities: string[];
+}
+
+export function AppliedFilters({ filters, change }: Pick<Props, "filters" | "change">) {
+  const { t, locale } = useI18n();
+  const labels: Record<keyof Refinements, string | undefined> = {
+    country: filters.country && t("dir.countryBadge", { country: countryName(filters.country, locale) }),
+    city: filters.city && t("dir.cityBadge", { city: filters.city }),
+    format: filters.format && t(`practice.${filters.format}`),
+    minLevel: filters.minLevel && filters.minLevel + "+",
+    interest: filters.interest && t(`interest.${filters.interest}`),
+    beginner: filters.beginner ? t("pr.beginners") : undefined,
+    activity: filters.activity && t(filters.activity === "week" ? "match.showWeek" : "match.showMonth"),
+    mutualOnly: filters.mutualOnly ? t("dir.mutualOnly") : undefined,
+  };
+  return <div className="applied-filters">
+    {(Object.keys(labels) as (keyof Refinements)[]).map(key => {
+      const label = labels[key];
+      return label && <button key={key} type="button" aria-label={t("dir.remove", { label })}
+        onClick={() => change({ ...filters, [key]: undefined })}>{label}<span aria-hidden="true">×</span></button>;
+    })}
+  </div>;
+}
+
+export function PracticeFilters({ filters, change, members, hasProfile, countries, cities, close }: Props & {
+  close: () => void;
 }) {
-  const { t } = useI18n();
-  const [expanded, setExpanded] = useState(false);
-  const count = [f.activity, f.format, f.frequency, f.duration, f.overlapOnly].filter(Boolean).length;
-  return <>
-    <button type="button" className="more-filters link-inline" aria-expanded={expanded}
-      aria-controls="practice-filters" onClick={() => setExpanded(v => !v)}>
-      {t(expanded ? "match.less" : "match.more")}{count > 0 && ` (${count})`}
-    </button>
-    <div id="practice-filters" className={`filters practice-filters${expanded ? " expanded" : ""}`}>
-      <label className="field"><span className="lab">{t("match.activity")}</span>
-        <span className="sel h38">
-          <select value={f.activity ?? ""} onChange={e =>
-            change({ ...f, activity: e.target.value as DirectoryFilters["activity"] || undefined })}>
-            <option value="week">{t("match.showWeek")}</option>
-            <option value="">{t("match.showFortnight")}</option>
-            <option value="month">{t("match.showMonth")}</option>
-          </select>
-        </span>
-      </label>
+  const { t, locale } = useI18n();
+  const { theySpeak, theyWant, text, ...rest } = filters;
+  const [draft, setDraft] = useState<Refinements>(rest);
+  const options = (key: keyof Refinements, label: string, items: readonly string[], name: (value: string) => string,
+    any = t("dir.filterAny")) => (
+    <label className="field">
+      <span className="lab">{label}</span>
+      <select name={key} value={String(draft[key] ?? "")}
+        onChange={e => setDraft({ ...draft, [key]: e.target.value || undefined })}>
+        <option value="">{any}</option>
+        {items.map(x => <option value={x} key={x}>{name(x)}</option>)}
+      </select>
+    </label>
+  );
+  return <DirectoryDialog title={t("dir.filterTitle")} close={close}>
+    <form className="directory-filters" onSubmit={e => {
+      e.preventDefault();
+      change({ theySpeak, theyWant, text, ...draft });
+      close();
+    }}>
+      <div className="filter-location">
+        {options("country", t("pr.country"), countries, code => countryName(code, locale))}
+        {options("city", t("pr.city"), cities, c => c)}
+      </div>
+      {options("minLevel", theyWant ? t("dir.levelIn", { language: languageName(theyWant, locale) })
+        : t("dir.filterLevel"), CEFR_LEVELS, l => l + "+")}
       {members && <>
-        <label className="field"><span className="lab">{t("match.format")}</span>
-          <span className="sel h38"><select value={f.format ?? ""} onChange={e =>
-            change({ ...f, format: e.target.value as DirectoryFilters["format"] || undefined })}>
-            <option value="">{t("dir.filterAny")}</option>
-            {FORMATS.map(x => <option key={x} value={x}>{t(`practice.${x}`)}</option>)}
-          </select></span>
-        </label>
-        <label className="field"><span className="lab">{t("practice.frequency")}</span>
-          <span className="sel h38"><select value={f.frequency ?? ""} onChange={e =>
-            change({ ...f, frequency: e.target.value as DirectoryFilters["frequency"] || undefined })}>
-            <option value="">{t("dir.filterAny")}</option>
-            {FREQUENCIES.slice(1).map(x => <option key={x} value={x}>{t(`practice.${x}`)}</option>)}
-          </select></span>
-        </label>
-        <label className="field"><span className="lab">{t("practice.duration")}</span>
-          <span className="sel h38"><select value={f.duration ?? 0}
-            onChange={e => change({ ...f, duration: +e.target.value || undefined })}>
-            <option value={0}>{t("dir.filterAny")}</option>
-            {DURATIONS.slice(1).map(n => <option key={n} value={n}>{t("practice.minutes", { n })}</option>)}
-          </select></span>
-        </label>
-        {hasHours && <button className={`toggle${f.overlapOnly ? " on" : ""}`} type="button"
-          aria-pressed={!!f.overlapOnly} onClick={() => change({ ...f, overlapOnly: !f.overlapOnly })}>
-          <span className="track"><span className="knob" /></span>
-          <span className="tlabel">{t("match.overlap")}</span>
-        </button>}
+        {options("format", t("match.format"), FORMATS, f => t(`practice.${f as typeof FORMATS[number]}`))}
+        {options("interest", t("pr.interests"), INTERESTS, i => t(`interest.${i as typeof INTERESTS[number]}`))}
       </>}
-      {Object.values(f).some(Boolean) &&
-        <button type="button" className="link-inline" onClick={() => change({})}>{t("dir.clearFilters")}</button>}
-    </div>
-  </>;
+      {options("activity", t("match.activity"), ["week", "month"], a =>
+        t(a === "week" ? "match.showWeek" : "match.showMonth"), t("match.showFortnight"))}
+      {members && <label className="filter-check"><input name="beginner" type="checkbox"
+        checked={!!draft.beginner} onChange={e => setDraft({ ...draft, beginner: e.target.checked })} />
+        {t("pr.beginners")}
+      </label>}
+      {hasProfile && <label className="filter-check"><input name="mutualOnly" type="checkbox"
+        checked={!!draft.mutualOnly} onChange={e => setDraft({ ...draft, mutualOnly: e.target.checked })} />
+        {t("dir.mutualOnly")}
+      </label>}
+      <div className="directory-actions">
+        <button type="submit" className="btn-primary">{t("dir.apply")}</button>
+        <button type="button" className="link-inline" onClick={() => setDraft({})}>{t("dir.reset")}</button>
+      </div>
+    </form>
+  </DirectoryDialog>;
 }

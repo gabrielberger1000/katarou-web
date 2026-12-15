@@ -3,26 +3,31 @@ import { languageName, type Exchange } from "@exchange/shared";
 import { useI18n } from "../i18n";
 import { localDate, timesOnDate } from "../lib/exchange";
 
-export function ExchangeSummary({ proposal: p, zone }: { proposal: Exchange; zone: string }) {
-  const { t, locale } = useI18n();
+export function sessionRange(startsAt: number, minutes: number, zone: string, locale: string) {
   const clock = new Intl.DateTimeFormat(locale, {
     timeZone: zone, year: "numeric", month: "short", weekday: "short", day: "numeric",
     hour: "numeric", minute: "2-digit",
   });
-  const end = p.startsAt + p.minutes * 60_000;
+  const end = startsAt + minutes * 60_000;
   const zoneClock = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "shortOffset" });
   const offset = (ms: number) => zoneClock.formatToParts(ms).find(part => part.type === "timeZoneName")?.value;
-  const from = offset(p.startsAt);
+  const from = offset(startsAt);
   const to = offset(end);
   // formatRange can collapse a one-hour session to a single time when
   // clocks go back. Show both offsets whenever a session spans a change.
   const range = from === to
-    ? clock.formatRange(p.startsAt, end)
-    : `${clock.format(p.startsAt)} ${from} – ${clock.format(end)} ${to}`;
+    ? clock.formatRange(startsAt, end)
+    : `${clock.format(startsAt)} ${from} – ${clock.format(end)} ${to}`;
+  return { range, zoneLabel: zone + (from === to ? " (" + from + ")" : "") };
+}
+
+export function ExchangeSummary({ proposal: p, zone }: { proposal: Exchange; zone: string }) {
+  const { t, locale } = useI18n();
+  const { range, zoneLabel } = sessionRange(p.startsAt, p.minutes, zone, locale);
   return <div className="exchange-summary">
     <strong>{range}</strong>
     <div className="exchange-details">
-      <span>{zone}{from === to && ` (${from})`}</span>
+      <span>{zoneLabel}</span>
       <span>{t(`practice.${p.format}`)}</span>
       <span>{p.frequency === "once" ? t("ex.once") : t(`practice.${p.frequency}`)}</span>
     </div>
@@ -33,43 +38,24 @@ export function ExchangeSummary({ proposal: p, zone }: { proposal: Exchange; zon
   </div>;
 }
 
-/** Shared instants already account for both zones. A custom time can also
- * be suggested, including when neither member has listed weekly hours. */
-export function SessionTime({ zone, starts, value, change, previous }: {
+// Reuse the same DST-aware picker for legacy requests and private chat.
+export function SessionTime({ zone, value, change, previous, label }: {
   zone: string;
-  starts?: number[];
   value: number | null;
   change: (value: number | null) => void;
   previous?: number;
+  label?: string;
 }) {
   const { t, locale } = useI18n();
-  const [custom, setCustom] = useState(!value || !starts?.includes(value));
   const [day, setDay] = useState(() => localDate(Math.max(previous ?? value ?? 0, Date.now()), zone));
   const options = useMemo(() =>
     timesOnDate(day, zone, Date.now()).filter(ms => ms !== previous), [day, zone, previous]);
-  const date = new Intl.DateTimeFormat(locale, {
-    timeZone: zone, weekday: "short", month: "short", day: "numeric", hour: "numeric",
-    minute: "2-digit", timeZoneName: "short",
-  });
   const clock = new Intl.DateTimeFormat(locale, {
     timeZone: zone, hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
   });
   return <div className="exchange-time">
-    <strong>{t("ex.yourTime", { zone })}</strong>
-    {!!starts?.length && <label className="field">
-      <span className="lab">{t("ex.shared")}</span>
-      <span className="sel h38">
-        <select value={custom ? "" : value ?? ""} onChange={e => {
-          if (!e.target.value && value) setDay(localDate(value, zone));
-          setCustom(!e.target.value);
-          change(+e.target.value || null);
-        }}>
-          {starts.map(ms => <option key={ms} value={ms}>{date.format(ms)}</option>)}
-          <option value="">{t("ex.custom")}</option>
-        </select>
-      </span>
-    </label>}
-    {(custom || !starts?.length) && <div className="exchange-fields">
+    <strong>{label ?? t("ex.yourTime", { zone })}</strong>
+    <div className="exchange-fields">
       <label className="field"><span className="lab">{t("ex.date")}</span>
         <input className="input" type="date" value={day} min={localDate(Date.now(), zone)}
           onChange={e => { setDay(e.target.value); change(null); }} />
@@ -81,6 +67,6 @@ export function SessionTime({ zone, starts, value, change, previous }: {
           {options.map(ms => <option key={ms} value={ms}>{clock.format(ms)}</option>)}
         </select></span>
       </label>
-    </div>}
+    </div>
   </div>;
 }

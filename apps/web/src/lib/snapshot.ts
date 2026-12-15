@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PRACTICE,
   SNAPSHOT_OBJECTS,
   type SnapshotEnvelope,
   type SnapshotManifest,
@@ -42,6 +43,18 @@ export interface SnapshotResult {
   stale: boolean;
 }
 
+// A v2 file can survive an upgrade or come from a browser's offline cache.
+// Apply the same projection as 0035 after verification, before rendering.
+function directoryView(manifest: SnapshotManifest): SnapshotManifest {
+  if (manifest.format_version !== 2 || manifest.tier !== "members") return manifest;
+  return {
+    ...manifest,
+    profiles: manifest.profiles.map(p => p.practice
+      ? { ...p, practice: { ...DEFAULT_PRACTICE, formats: p.practice.formats } }
+      : p),
+  };
+}
+
 /** Drop a cached tier (account deletion: a guest keeps no members-tier copy). */
 export function forgetSnapshot(tier: SnapshotTier): Promise<void> {
   return kvDelete(`snapshot:${tier}`);
@@ -61,18 +74,18 @@ export async function loadSnapshot(tier: SnapshotTier): Promise<SnapshotResult> 
   const cached = entry?.manifest.tier === tier ? entry : undefined;
 
   if (cached && Date.now() - cached.fetched_at < CACHE_FRESH_MS) {
-    return { manifest: cached.manifest, stale: false };
+    return { manifest: directoryView(cached.manifest), stale: false };
   }
 
   try {
     const envelope = await fetchEnvelope(tier);
-    const manifest = await verifyEnvelope(envelope, PUBKEY_HEX);
+    const manifest = directoryView(await verifyEnvelope(envelope, PUBKEY_HEX));
     if (manifest.tier !== tier) throw new SnapshotVerifyError("unexpected snapshot tier");
     await kvSet(cacheKey, { manifest, fetched_at: Date.now() } satisfies CachedSnapshot);
     return { manifest, stale: false };
   } catch (err) {
     if (err instanceof SnapshotVerifyError) throw err;
-    if (cached) return { manifest: cached.manifest, stale: true };
+    if (cached) return { manifest: directoryView(cached.manifest), stale: true };
     throw err;
   }
 }

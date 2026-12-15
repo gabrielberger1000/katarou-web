@@ -15,8 +15,19 @@ export const PracticeSchema = z.object({
 }).strict();
 export type Practice = z.infer<typeof PracticeSchema>;
 export const DEFAULT_PRACTICE: Practice = { slots: [], formats: [], duration: 0, frequency: "any" };
+export const INTERESTS = ["food", "film", "travel", "reading", "music", "nature", "design", "daily"] as const;
+export type Interest = (typeof INTERESTS)[number];
+
 export interface PartnerSettings {
+  interests: Interest[];
+  welcomes_beginners: boolean;
   practice: Practice;
   looking: boolean;
   email_locale: "en" | "ja" | null;
 }
+
+export const SavedPartnerSchema = z.object({
+  p_partner: z.string().uuid(),
+  p_saved: z.boolean(),
+}).strict();
+export const SavedPartnerIds = z.array(z.string().uuid());

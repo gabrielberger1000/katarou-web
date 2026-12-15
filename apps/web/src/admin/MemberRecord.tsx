@@ -44,8 +44,8 @@ export function MemberRecordView({ id, onBack, backLabel }: { id: string; onBack
           {t(notice)}
         </p>
       )}
-      {failed && <p className="err-banner">{t("adm.loadFailed")}</p>}
-      {!record && !failed && <p className="muted">{t("adm.loading")}</p>}
+      {failed && <p className="err-banner" role="alert">{t("adm.loadFailed")}</p>}
+      {!record && !failed && <p className="muted" role="status">{t("adm.loading")}</p>}
       {record && (
         <>
           <MemberPanel

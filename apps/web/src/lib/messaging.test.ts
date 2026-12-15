@@ -13,6 +13,7 @@ import {
   type PublishedBundle,
   type Transport,
 } from "./messaging";
+import { currentSession, encodeSession } from "./privateSession";
 import { isReportableMessage } from "./report";
 import { getRecords, getSelf, openMessagingDb } from "./mstore";
 
@@ -173,6 +174,35 @@ describe("MessagingClient", () => {
     expect((await second.conversation(ALICE)).filter(m => m.direction === "in").map(m => m.text))
       .toEqual(["hello", "Wednesday?", "great"]);
     expect(server.rows).toHaveLength(0);
+  });
+
+  it("sends private session times inside normal libsignal messages and keeps report proofs", async () => {
+    const server = new FakeServer();
+    const alice = await MessagingClient.open(new FakeTransport(ALICE, server), freshDb());
+    const bob = await MessagingClient.open(new FakeTransport(BOB, server), freshDb());
+    const at = Date.UTC(2031, 5, 7, 13);
+    const offer = { action: "suggest", revision: 1, startsAt: at, minutes: 45, id: crypto.randomUUID() } as const;
+    await alice.send(BOB, encodeSession(offer));
+    expect(server.rows).toHaveLength(1);
+    const packet = new TextDecoder().decode(server.rows[0]!.ciphertext);
+    expect(packet).not.toContain(offer.id);
+    expect(packet).not.toContain(String(at));
+    expect(packet).not.toContain("Katarou/1/session");
+    const [inbound] = await bob.sync();
+    expect(inbound?.frankingValid).toBe(true);
+    expect(isReportableMessage(inbound!)).toBe(true);
+    expect(currentSession(await bob.conversation(ALICE))).toMatchObject({ offer, mine: false, state: "pending" });
+    await bob.send(ALICE, encodeSession({ ...offer, action: "accept" }));
+    await alice.sync();
+    expect(currentSession(await alice.conversation(BOB))).toMatchObject({ offer, mine: true, state: "confirmed" });
+    expect(currentSession(await bob.conversation(ALICE))?.state).toBe("confirmed");
+    expect(server.rows).toHaveLength(0);
+    await alice.send(BOB, encodeSession({ ...offer, action: "cancel" }));
+    await alice.send(BOB, "We can still chat");
+    await bob.sync();
+    const history = await bob.conversation(ALICE);
+    expect(currentSession(history)?.state).toBe("closed");
+    expect(history.at(-1)?.text).toBe("We can still chat");
   });
 
   it("registers a device bundle on first open", async () => {

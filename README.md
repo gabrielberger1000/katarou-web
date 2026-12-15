@@ -1,7 +1,12 @@
 # Katarou web client
 
-Katarou helps people find language exchange partners, arrange practice
-sessions and chat with end-to-end encryption. This repository contains the
+Katarou helps people find language exchange partners. Discover lets you
+search by either language, country or city. Matches explains the fit based
+on reciprocal languages and your preferences. Saved keeps a private list
+of people to revisit. After accepting an introduction, partners can chat
+and suggest times through end-to-end encrypted messages.
+
+This repository contains the
 browser application, its shared TypeScript modules, the Rust wrapper around
 Signal's libsignal and the compiled WebAssembly module.
 
@@ -41,7 +46,10 @@ Before running `pnpm dev` or building for deployment, create
 
 All browser build settings are visible to visitors. Keep private keys and
 server credentials out of this file. For static hosting, serve the site
-over HTTPS and direct client routes to `index.html`.
+over HTTPS and direct page requests such as `/me` or `/messages/requests`
+to `index.html`. Serve asset requests as files, including `application/wasm`
+for WebAssembly. Upload the hashed assets before replacing the HTML. Keep
+the previous release's assets available for open tabs that load a page later.
 
 ## Rebuild the encryption module
 

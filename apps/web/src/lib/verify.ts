@@ -32,7 +32,7 @@ export async function verifyEnvelope(
   if (!ok) throw new SnapshotVerifyError("snapshot signature verification failed");
 
   const manifest = JSON.parse(utf8Decode(payload)) as SnapshotManifest;
-  if (manifest.format_version !== SNAPSHOT_FORMAT_VERSION && manifest.format_version !== 1) {
+  if (manifest.format_version !== SNAPSHOT_FORMAT_VERSION && manifest.format_version !== 2 && manifest.format_version !== 1) {
     throw new SnapshotVerifyError(
       `snapshot format ${manifest.format_version} not supported by this client`,
     );

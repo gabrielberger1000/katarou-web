@@ -51,8 +51,8 @@ export function Queue({
           {t(notice)}
         </p>
       )}
-      {failed && <p className="err-banner">{t("adm.loadFailed")}</p>}
-      {!data && !failed && <p className="muted">{t("adm.loading")}</p>}
+      {failed && <p className="err-banner" role="alert">{t("adm.loadFailed")}</p>}
+      {!data && !failed && <p className="muted" role="status">{t("adm.loading")}</p>}
       {data && data.items.length === 0 && <p className="adm-plain">{t("adm.queueEmpty")}</p>}
       {data?.items.map((item) => (
         <MemberPanel

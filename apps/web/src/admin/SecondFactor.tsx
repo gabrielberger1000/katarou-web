@@ -17,10 +17,12 @@ function enrolOnce(userId: string): Promise<Enrolment> {
   if (!pending || pending.userId !== userId) {
     const enrolment = (async () => {
       // A factor left unverified by an earlier visit is replaced.
-      const { data: factors } = await supabase.auth.mfa.listFactors();
-      for (const f of factors?.all ?? []) {
+      const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+      if (listError || !factors || factors.totp.length) throw new Error("Check factors again");
+      for (const f of factors.all) {
         if (f.factor_type === "totp" && f.status === "unverified") {
-          await supabase.auth.mfa.unenroll({ factorId: f.id });
+          const { error } = await supabase.auth.mfa.unenroll({ factorId: f.id });
+          if (error) throw error;
         }
       }
       const { data, error } = await supabase.auth.mfa.enroll({
@@ -48,10 +50,12 @@ export function SecondFactor({
   userId,
   factorId,
   onVerified,
+  onRetry,
 }: {
   userId: string;
   factorId: string | null;
   onVerified: () => void;
+  onRetry: () => void;
 }) {
   const { t } = useI18n();
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
@@ -79,22 +83,27 @@ export function SecondFactor({
     if (!id || busy) return;
     setBusy(true);
     setWrong(false);
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: id, code: code.trim() });
-    setBusy(false);
-    if (error) {
-      setWrong(true);
-      return;
+    try {
+      const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: id, code: code.trim() });
+      if (error) { setWrong(true); return; }
+      pending = null;
+      onVerified();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
     }
-    pending = null;
-    onVerified();
   }
 
-  if (failed) return <p className="field-err">{t("adm.mfaFailed")}</p>;
-  if (!id) return <p className="muted">{t("adm.loading")}</p>;
+  if (failed) return <div className="adm-access">
+    <p role="alert" className="field-err">{t("adm.mfaFailed")}</p>
+    <button className="btn-quiet" type="button" onClick={onRetry}>{t("support.mfaRetry")}</button>
+  </div>;
+  if (!id) return <p role="status">{t("adm.loading")}</p>;
 
   return (
     <form className="adm-mfa" onSubmit={verify}>
-      <h3>{t("adm.mfaTitle")}</h3>
+      <h2>{t("adm.mfaTitle")}</h2>
       <p className="adm-plain">{factorId ? t("adm.mfaVerifyBody") : t("adm.mfaEnrollBody")}</p>
       {enrolment && (
         <div className="adm-enrol">
@@ -110,13 +119,14 @@ export function SecondFactor({
         <input
           className={`input mono adm-code${wrong ? " err" : ""}`}
           inputMode="numeric"
+          readOnly={busy} aria-invalid={wrong}
           autoComplete="one-time-code"
           pattern="[0-9]{6}"
           maxLength={6}
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
         />
-        {wrong && <span className="hint err">{t("adm.mfaWrong")}</span>}
+        {wrong && <span className="hint err" role="alert">{t("adm.mfaWrong")}</span>}
       </label>
       <div className="save-row">
         <button className="btn-primary sm" disabled={busy || code.length !== 6}>

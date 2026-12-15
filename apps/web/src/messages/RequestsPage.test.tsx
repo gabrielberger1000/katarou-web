@@ -7,6 +7,7 @@ import { RequestsPage } from "./RequestsPage";
 
 const api = vi.hoisted(() => ({
   listContactRequests: vi.fn(),
+  listBlocks: async () => new Set<string>(), blockUser: vi.fn(),
   respondContactRequest: vi.fn(),
   withdrawContactRequest: vi.fn(),
   respondExchange: vi.fn(),
@@ -39,11 +40,23 @@ async function mount(row: ContactRequest) {
     </MemoryRouter>);
   });
 }
-const button = (label: string) => view.root.findAllByType("button").find(b => b.children[0] === label)!;
+const button = (label: string) => view.root.findAllByType("button").find(b => b.children.includes(label))!;
 beforeEach(() => { vi.resetAllMocks(); });
 afterEach(() => { act(() => view.unmount()); });
 
 describe("request actions", () => {
+  it("can block or report a sender before accepting without replying or spending", async () => {
+    await mount(request);
+    expect(button("Report profile")).toBeDefined();
+    await act(async () => button("Block").props.onClick());
+    expect(api.blockUser).not.toHaveBeenCalled();
+    api.listContactRequests.mockResolvedValue([]);
+    await act(async () => view.root.findByProps({ className: "btn-danger" }).props.onClick());
+    expect(api.blockUser).toHaveBeenCalledWith("other");
+    expect(api.respondContactRequest).not.toHaveBeenCalled();
+    expect(api.respondExchange).not.toHaveBeenCalled();
+    expect(button("Accept")).toBeUndefined();
+  });
   it.each(["Accept", "Decline", "Cancel", "Withdraw request", "Accept exchange"])(
     "sends just one write for two quick clicks on %s and unlocks after a failure", async label => {
       const withdrawing = label === "Cancel" || label === "Withdraw request";

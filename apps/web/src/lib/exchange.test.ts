@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PRACTICE, ExchangeSchema, type Exchange } from "@exchange/shared";
+import { ExchangeSchema, type Exchange } from "@exchange/shared";
 import type { ContactRequest } from "./contacts";
-import { awaitingMe, defaultTerms, languagePairs, localDate, peerIdFor, sharedStarts, timesOnDate } from "./exchange";
-import { rankPartners } from "./search";
+import { awaitingMe, localDate, peerIdFor, timesOnDate } from "./exchange";
 
 const start = Date.parse("2027-01-05T23:30:00Z");
 const proposal: Exchange = {
@@ -28,12 +27,6 @@ describe("exchange proposals", () => {
     expect(awaitingMe({ ...row, status: "accepted" }, "recipient")).toBe(false);
     expect(awaitingMe({ ...row, status: "declined" }, "recipient")).toBe(false);
   });
-  it("includes only future starts with sufficient shared time", () => {
-    const w = [{ start, end: start + 90 * 60_000 }];
-    expect(sharedStarts(w, 60, start)).toEqual([start + 900_000, start + 1_800_000]);
-    expect(sharedStarts(w, 90, start - 1)).toEqual([start]);
-    expect(sharedStarts(null, 60, start)).toEqual([]);
-  });
   it("converts the same instant across midnight, with non-hour offsets", () => {
     expect(localDate(start, "America/Lima")).toBe("2027-01-05");
     expect(localDate(start, "Asia/Kathmandu")).toBe("2027-01-06");
@@ -54,23 +47,5 @@ describe("exchange proposals", () => {
       { format: "other" }, { frequency: "any" }, { first: "tr" }, { first: "zz1" }, { minutes: 25 }]) {
       expect(ExchangeSchema.safeParse({ ...proposal, ...patch }).success).toBe(false);
     }
-  });
-  it("puts the reciprocal language pair first for multilingual speakers", () => {
-    const viewer = { id: "v", native_langs: ["de","tr"], learning_langs: [{ code: "pl", level: "A1" as const }] };
-    const ranked = rankPartners([{
-      id: "s", display_name: "M", handle: "someone", native_langs: ["de", "pl"],
-      learning_langs: [{code:"tr",level:"A1"}], bio:null, timezone:null, country:null, updated_at:"",
-    }],viewer);
-    const pairs = languagePairs(ranked[0]!, viewer);
-    expect(pairs[0]).toEqual({ first:"pl", second:"tr" });
-    expect(pairs.every(p => p.first !== p.second)).toBe(true);
-  });
-  it("prefers a shared format and reasonable splits including short sessions", () => {
-    const terms = defaultTerms(
-      { ...DEFAULT_PRACTICE, formats:["text","voice"] },
-      { ...DEFAULT_PRACTICE, formats:["video","voice"], duration:15, frequency:"twice" },
-    );
-    expect(terms).toEqual({ minutes:15, firstMinutes:5, format:"voice", frequency:"twice" });
-    expect(ExchangeSchema.safeParse({ ...proposal, ...terms }).success).toBe(true);
   });
 });

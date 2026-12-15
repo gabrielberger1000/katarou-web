@@ -15,6 +15,7 @@ const SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render
 
 interface RenderOptions {
   sitekey: string;
+  size: "compact" | "normal";
   appearance: "always" | "execute" | "interaction-only";
   execution: "render" | "execute";
   language: string;
@@ -88,6 +89,7 @@ export function useTurnstile(language: string) {
       if (cancelled) throw new Error("captcha_unavailable");
       const id = api.render(container, {
         sitekey: SITE_KEY,
+        size: container.clientWidth < 300 ? "compact" : "normal",
         appearance: "interaction-only",
         execution: "execute",
         language,

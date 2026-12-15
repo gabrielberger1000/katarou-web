@@ -1,3 +1,4 @@
+import { CreditSection } from "./Credits";
 import { Profiler } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { MemoryRouter, useNavigate } from "react-router-dom";
@@ -5,13 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ARRIVAL_POLL_MS, ARRIVAL_POLL_TRIES } from "../lib/creditsView";
 import { RequestsPage } from "../messages/RequestsPage";
 
-const mocks = vi.hoisted(() => ({ poll: vi.fn(), regular: vi.fn(), blocker: vi.fn() }));
+const mocks = vi.hoisted(() => ({ poll: vi.fn(), regular: vi.fn(), blocker: vi.fn(), checkout: vi.fn() }));
 vi.mock("../lib/credits", () => ({
-  loadCreditStatus: mocks.regular, loadPackBlocker: mocks.blocker, loadPurchaseStatus: mocks.poll,
+  startCheckout: mocks.checkout, loadCreditStatus: mocks.regular, loadPackBlocker: mocks.blocker, loadPurchaseStatus: mocks.poll,
 }));
 vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ session: { user: { id: "buyer" } } }) }));
 vi.mock("../messages/ConversationsPane", () => ({ ConversationsPane: () => null }));
-vi.mock("../lib/contacts", () => ({ listContactRequests: async () => [], fetchProfiles: async () => new Map() }));
+vi.mock("../lib/contacts", () => ({ listContactRequests: async () => [], listBlocks: async () => new Set(), fetchProfiles: async () => new Map() }));
 
 let view: ReactTestRenderer;
 let navigate: ReturnType<typeof useNavigate>;
@@ -77,7 +78,7 @@ it.each(["error", "timeout"])("keeps the sale hidden on %s and retries the entir
   mocks.poll.mockReturnValueOnce(new Promise((resolve) => {
     finish = () => resolve({ ...credited, balance: 14, added: 15 });
   }));
-  await act(async () => { view.root.findByProps({ className: "link-inline" }).props.onClick(); });
+  await act(async () => { view.root.findAllByType("button").find(b => b.children.includes("Check again"))!.props.onClick(); });
   expect(content()).toContain("Checking your payment");
   expect(content()).not.toContain("Check again");
   await act(async () => { finish(); });
@@ -124,4 +125,20 @@ it.each([-20, -1, 0])("offers a pack only at a true zero balance (%i)", async (b
   await open("/messages/requests");
   expect(content()).toContain("No requests left");
   expect(content().includes("Get 20 contact requests")).toBe(balance === 0);
+});
+it("offers the existing one-time pack only when enabled, and recovers from a failed checkout", async () => {
+  mocks.regular.mockResolvedValueOnce({ required: false, balance: 0 });
+  mocks.checkout.mockRejectedValueOnce(Error("internal detail"));
+  await act(async () => { view = create(<CreditSection />); });
+  expect(view.toJSON()).toBeNull();
+  expect(mocks.blocker).not.toHaveBeenCalled();
+  await act(async () => { view.update(<CreditSection key="enabled" />); });
+  expect(content()).toContain("Get 20 contact requests — $5");
+  expect(content()).toContain("never renews");
+  const buy = view.root.findByType("button").props.onClick;
+  await act(async () => { buy(); buy(); });
+  expect(mocks.checkout).toHaveBeenCalledOnce();
+  expect(view.root.findByType("button").props.disabled).toBe(false);
+  expect(content()).toContain("nothing was charged");
+  expect(content()).not.toContain("internal detail");
 });

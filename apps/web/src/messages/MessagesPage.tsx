@@ -1,85 +1,48 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useI18n } from "../i18n";
 import { supabase } from "../lib/supabase";
-import { listContactRequests } from "../lib/contacts";
-import { ConversationsPane } from "./ConversationsPane";
+import { SignInPrompt } from "../ui/Editorial";
+import type { InboxStatus } from "./ConversationsPane";
+import { MessageFrame } from "./MessageFrame";
 
-/**
- * /messages — two-pane home. Right pane: select-a-conversation, or the
- * prototype's empty state (title, body, browse-the-directory) when there are
- * no conversations and no requests at all.
- */
 export function MessagesPage() {
-  const { session, loading: authLoading } = useAuth();
+  const { session, loading } = useAuth();
   const { t } = useI18n();
-  const navigate = useNavigate();
-  const [hasProfile, setHasProfile] = useState<boolean | null>(null);
-  const [hasAny, setHasAny] = useState<boolean | null>(null);
+  if (loading) return <p className="page-loading" role="status">{t("mg.loading")}</p>;
+  if (!session) return <SignInPrompt title={t("nav.messages")} description={t("mg.signInPrompt")} />;
+  return <Inbox key={session.user.id} uid={session.user.id} />;
+}
 
-  const uid = session?.user.id;
-
+function Inbox({ uid }: { uid: string }) {
+  const { t } = useI18n();
+  const [profile, setProfile] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const [status, setStatus] = useState<InboxStatus | null>(null);
   useEffect(() => {
-    if (!uid) return;
-    supabase
-      .from("profiles")
-      .select("id")
-      .eq("id", uid)
-      .maybeSingle()
-      .then(({ data }) => setHasProfile(data !== null));
-  }, [uid]);
+    if (profile !== "loading") return;
+    let live = true;
+    void (async () => {
+      const { data, error } = await supabase.from("profiles").select("id").eq("id", uid).maybeSingle();
+      if (live) setProfile(error ? "error" : data ? "ready" : "missing");
+    })().catch(() => { if (live) setProfile("error"); });
+    return () => { live = false; };
+  }, [uid, profile]);
 
-  useEffect(() => {
-    if (!uid || !hasProfile) return;
-    void listContactRequests().then((rs) => setHasAny(rs.length > 0));
-  }, [uid, hasProfile]);
-
-  if (authLoading)
-    return (
-      <div className="dir-pad">
-        <p className="muted">{t("mg.loading")}</p>
-      </div>
-    );
-  if (!session)
-    return (
-      <div className="dir-pad">
-        <p className="muted">{t("mg.signInPrompt")}</p>
-      </div>
-    );
-  if (hasProfile === false)
-    return (
-      <div className="strip notice">
-        {t("mg.needProfile.pre")}
-        <Link to="/me">{t("mg.needProfile.link")}</Link>
-        {t("mg.needProfile.post")}
-      </div>
-    );
-  if (hasProfile === null)
-    return (
-      <div className="dir-pad">
-        <p className="muted">{t("mg.loading")}</p>
-      </div>
-    );
-
-  return (
-    <div className="msg-shell show-list">
-      <ConversationsPane />
-      <div className="thread-pane">
-        {hasAny === false ? (
-          <div className="pane-center">
-            <span className="pt">{t("mg.emptyTitle")}</span>
-            <span className="pb">{t("mg.emptyBody")}</span>
-            <button className="btn-quiet" style={{ marginTop: 10, height: 36 }} onClick={() => navigate("/")}>
-              {t("mg.viewDir")}
-            </button>
-          </div>
-        ) : (
-          <div className="pane-center">
-            <span className="pb">{t("mg.select")}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  if (profile === "loading") return <p className="muted">{t("mg.loading")}</p>;
+  if (profile === "error") return <p role="alert">{t("mg.loadError")}{" "}
+    <button className="link-inline" onClick={() => setProfile("loading")}>{t("dir.retry")}</button>
+  </p>;
+  if (profile === "missing") return <div className="strip notice">
+    {t("mg.needProfile.pre")}<Link to="/me">{t("mg.needProfile.link")}</Link>{t("mg.needProfile.post")}
+  </div>;
+  const empty = status === "empty";
+  return <MessageFrame home onStatus={setStatus}>
+    {status && <div className="pane-center">
+      <h2>{t(empty ? "mg.emptyTitle" : status === "chats" ? "mg.inbox" : "mg.introductions")}</h2>
+      <p>{t(empty ? "mg.emptyBody" : status === "chats" ? "mg.select" : "mg.awaiting")}</p>
+      {empty ? <Link className="btn-quiet" to="/">{t("mg.viewDir")}</Link>
+        : <Link className="btn-quiet" to="/messages/requests">{t("mg.review")}</Link>}
+    </div>}
+  </MessageFrame>;
 }

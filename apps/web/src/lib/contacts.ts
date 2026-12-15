@@ -1,4 +1,4 @@
-import { ContactRequestInsertSchema, ExchangeSchema, type Exchange, type ReportInsert } from "@exchange/shared";
+import { ContactRequestInsertSchema, type Avatar, type Exchange, type ReportInsert } from "@exchange/shared";
 import { supabase } from "./supabase";
 
 /**
@@ -22,9 +22,11 @@ export interface PeerProfile {
   display_name: string;
   bio: string | null;
   country: string | null;
+  city?: string | null;
+  avatar?: Avatar | null;
   timezone: string | null;
   native_langs: string[];
-  learning_langs: { code: string; level: string }[];
+  learning_langs: { code: string; level: string | null }[];
 }
 
 async function myId(): Promise<string> {
@@ -44,12 +46,15 @@ export async function listContactRequests(): Promise<ContactRequest[]> {
   return data as ContactRequest[];
 }
 
-export async function agreedExchange(uid: string, peer: string): Promise<Exchange | null> {
+/** Check the actual pair even when there is no legacy proposal. */
+export async function acceptedContact(uid: string, peer: string): Promise<ContactRequest | null> {
+  if (uid === peer) return null;
   const { data, error } = await supabase.from("contact_requests")
-    .select("proposal").eq("status", "accepted").not("proposal", "is", null)
-    .in("from_user", [uid, peer]).in("to_user", [uid, peer]).limit(1).maybeSingle();
-  if (error) throw new Error(error.message);
-  return data?.proposal ?? null;
+    .select("id, from_user, to_user, status, created_at, proposal, proposal_revision")
+    .eq("status", "accepted").in("from_user", [uid, peer]).in("to_user", [uid, peer])
+    .limit(1).maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 /**
@@ -66,10 +71,10 @@ export class ContactActionError extends Error {
   }
 }
 
-export async function sendContactRequest(toUser: string, paid: boolean, proposal?: Exchange): Promise<void> {
+export async function sendContactRequest(toUser: string, paid: boolean): Promise<void> {
   const { to_user } = ContactRequestInsertSchema.parse({ to_user: toUser });
   const { error } = await supabase.rpc("request_introduction", {
-    p_to: to_user, p_paid: paid, p_proposal: proposal ? ExchangeSchema.parse(proposal) : null,
+    p_to: to_user, p_paid: paid, p_proposal: null,
   });
   if (error) throw new ContactActionError(error.code, error.message);
 }
@@ -142,7 +147,7 @@ export async function fetchProfiles(ids: string[]): Promise<Map<string, PeerProf
   if (unique.length === 0) return new Map();
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, handle, display_name, bio, country, timezone, native_langs, learning_langs")
+    .select("id, handle, display_name, bio, country, city, avatar, timezone, native_langs, learning_langs")
     .in("id", unique);
   if (error) throw new Error(error.message);
   return new Map((data as PeerProfile[]).map((p) => [p.id, p]));

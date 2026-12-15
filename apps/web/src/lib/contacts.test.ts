@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { respondExchange, withdrawContactRequest, type ContactRequest } from "./contacts";
+import { sendContactRequest, respondExchange, withdrawContactRequest, type ContactRequest } from "./contacts";
 
 const db = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -47,4 +47,11 @@ describe("exchange request writes", () => {
     await withdrawContactRequest({ ...request, proposal: null, proposal_revision: 0 });
     expect(db.eq).toHaveBeenCalledWith("proposal_revision", 0);
   });
+});
+
+it("sends only a recipient and the reviewed price, with no proposed time or note", async () => {
+  const id = "00000000-0000-4000-8000-000000000123";
+  db.rpc.mockResolvedValueOnce({ error: null });
+  await sendContactRequest(id, true);
+  expect(db.rpc).toHaveBeenCalledWith("request_introduction", { p_to: id, p_paid: true, p_proposal: null });
 });

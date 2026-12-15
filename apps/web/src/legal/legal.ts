@@ -4,9 +4,10 @@
  * providers' own policies. The words are in i18n (`lg.*`).
  *
  * OPERATOR comes from the operator and is never invented. While a value is
- * null the page shows a visible "to be confirmed before launch" marker, and
+ * missing or incomplete the page shows a "to be confirmed before launch" marker, and
  * doc-3 section 1 blocks launch until all three are set.
  */
+import { z } from "zod";
 
 export interface Operator {
   /** The person or legal entity behind the service, as it should appear. */
@@ -23,9 +24,19 @@ export const OPERATOR: Operator = {
   governingLaw: null,
 };
 
-/** Which OPERATOR values are still missing. Launch needs this to be empty. */
+/** Use the same checks for the release checklist and the public page. */
+export function operatorDetails(op: Operator): Operator {
+  const law = op.governingLaw;
+  return {
+    name: op.name?.trim() || null,
+    contact: z.string().email().safeParse(op.contact).success ? op.contact : null,
+    governingLaw: law?.en?.trim() && law.ja?.trim() ? law : null,
+  };
+}
+
 export function operatorGaps(op: Operator = OPERATOR): Array<keyof Operator> {
-  return (Object.keys(op) as Array<keyof Operator>).filter((k) => op[k] === null);
+  const details = operatorDetails(op);
+  return (Object.keys(details) as Array<keyof Operator>).filter((key) => details[key] === null);
 }
 
 /** Members must be at least this old (the operator's choice, TASK-20). */
@@ -39,7 +50,7 @@ export const MIN_AGE = 18;
 export const REQUEST_PACK = { usd: 5, requests: 20 } as const;
 
 /** When the page last changed in substance. Update it with the copy. */
-export const LEGAL_UPDATED = "2026-12-13";
+export const LEGAL_UPDATED = "2026-12-15";
 
 /** Public client source. The operating repository has separate, private history. */
 export const CLIENT_SOURCE_URL = "https://github.com/gabrielberger1000/katarou-web";

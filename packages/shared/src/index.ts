@@ -9,3 +9,4 @@ export * from "./moderation.js";
 export * from "./practice.js";
 export * from "./exchange.js";
 export * from "./activity-report.js";
+export * from "./private-session.js";

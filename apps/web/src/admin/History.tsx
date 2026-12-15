@@ -62,8 +62,8 @@ export function History({ onOpenRecord }: { onOpenRecord: (id: string) => void }
           {t("adm.refresh")}
         </button>
       </div>
-      {failed && <p className="err-banner">{t("adm.loadFailed")}</p>}
-      {!recent && !failed && <p className="muted">{t("adm.loading")}</p>}
+      {failed && <p className="err-banner" role="alert">{t("adm.loadFailed")}</p>}
+      {!recent && !failed && <p className="muted" role="status">{t("adm.loading")}</p>}
       {recent && <AuditTable rows={recent.audit} people={recent.people} showMember onOpenRecord={onOpenRecord} />}
     </section>
   );

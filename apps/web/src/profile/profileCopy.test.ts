@@ -1,34 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { profileTextViolation } from "@exchange/shared";
+import { AVATARS, BIO_MAX, INTERESTS, ProfileInputSchema, cefrAtLeast } from "@exchange/shared";
 import { MESSAGES } from "../i18n";
-import { BIO_MAX } from "./limits";
+import { COUNTRY_CODES, locationLabel } from "./location";
 
-// The guided bio prompts and the no-photos note (TASK-2, decision-3).
+const base = {
+  display_name: "M", handle: "m_1", bio: null, native_langs: ["fr"],
+  learning_langs: [{ code: "es", level: null }], country: null, timezone: null, visibility: "hidden",
+};
 
-describe("the bio prompts", () => {
-  for (const locale of ["en", "ja"] as const) {
-    const m = MESSAGES[locale];
+describe("Editorial profiles", () => {
+  it("allows a private profile with no prose or estimated proficiency", () => {
+    expect(ProfileInputSchema.parse(base)).toEqual({ ...base, city: null, avatar: null });
+    expect(cefrAtLeast(null, "A1")).toBe(false);
+    expect(ProfileInputSchema.safeParse({ ...base, native_langs: ["es"] }).success).toBe(false);
+  });
 
-    it(`${locale}: the example bio fits the counter and would pass the text checks`, () => {
-      expect(m["pr.bioPlaceholder"].length).toBeLessThanOrEqual(BIO_MAX);
-      expect(profileTextViolation(m["pr.bioPlaceholder"])).toBeNull();
-    });
+  it("accepts existing longer descriptions up to the database limit", () => {
+    expect(ProfileInputSchema.safeParse({ ...base, bio: "文".repeat(BIO_MAX) }).success).toBe(true);
+    expect(ProfileInputSchema.safeParse({ ...base, bio: "文".repeat(BIO_MAX + 1) }).success).toBe(false);
+  });
 
-    it(`${locale}: the hint states the limit`, () => {
-      expect(m["pr.bioHint"]).toContain("{max}");
-    });
+  it.each(["www.example.com", "@contact", "5551234567", "a\nb", "a".repeat(81)])("rejects invalid city %s", city => {
+    expect(ProfileInputSchema.safeParse({ ...base, city }).success).toBe(false);
+  });
 
-    it(`${locale}: the new copy does not name the product`, () => {
-      for (const k of ["pr.bioHint", "pr.bioPlaceholder", "pr.noPhotos"] as const) {
-        expect(m[k], k).not.toMatch(/katarou|語ろう/i);
-      }
-    });
-  }
+  it("accepts city and country independently and displays either in the interface language", () => {
+    expect(new Set(COUNTRY_CODES).size).toBe(249);
+    expect(locationLabel(ProfileInputSchema.parse({ ...base, city: "京都" }), "en")).toBe("京都");
+    expect(locationLabel(ProfileInputSchema.parse({ ...base, country: "CA" }), "ja")).toBe("カナダ");
+    expect(locationLabel(ProfileInputSchema.parse(base), "en")).toBe("");
+  });
 
-  it("covers studying, topics and call rhythm", () => {
-    const hint = MESSAGES.en["pr.bioHint"];
-    expect(hint).toMatch(/studying/);
-    expect(hint).toMatch(/topics/);
-    expect(hint).toMatch(/how often/);
+  it.each(["en", "ja"] as const)("explains location privacy and labels every choice in %s", locale => {
+    const strings = MESSAGES[locale];
+    expect(strings["pr.copies"]).toMatch(/download|ダウンロード/);
+    expect(strings["pr.locationHint"]).toMatch(/profile|プロフィール/);
+    for (const a of AVATARS) expect(strings[`avatar.${a}`]).toBeTruthy();
+    for (const i of INTERESTS) expect(strings[`interest.${i}`]).toBeTruthy();
   });
 });

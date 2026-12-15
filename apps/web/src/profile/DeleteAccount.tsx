@@ -4,19 +4,16 @@ import { useI18n } from "../i18n";
 import { deleteAccount } from "../lib/account";
 import { hasBoughtCredits, loadCreditStatus } from "../lib/credits";
 
-/**
- * Delete account (TASK-15): a quiet row at the foot of the profile page and a
- * confirmation that says plainly what goes and what stays. No prototype
- * screen exists for it; it reuses the report dialog's shell.
- */
+/** Keep irreversible actions separate from saving the profile. */
 export function DeleteAccountSection({ uid, hasProfile }: { uid: string; hasProfile: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
     <div className="danger-zone">
       <div>
-        <div className="dz-title">{t("da.title")}</div>
+        <h2 className="dz-title">{t("da.title")}</h2>
         <p className="dz-blurb">{t("da.blurb")}</p>
+        <a className="link-inline" href="/privacy#delete">{t("account.more")}</a>
       </div>
       <button type="button" className="btn-quiet sm34 danger" onClick={() => setOpen(true)}>
         {t("da.open")}
@@ -37,6 +34,7 @@ function DeleteAccountDialog({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const pending = useRef(false);
   const ref = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<"confirm" | "deleting" | "failed">("confirm");
   // Unknown includes both loading and failure. Never imply a zero balance
@@ -46,7 +44,10 @@ function DeleteAccountDialog({
 
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#da-title")?.focus();
+    }
   }, []);
 
   useEffect(() => {
@@ -59,12 +60,14 @@ function DeleteAccountDialog({
   }, []);
 
   async function confirm() {
-    if (state === "deleting") return;
+    if (pending.current) return;
+    pending.current = true;
     setState("deleting");
     try {
       const { cleanupPending } = await deleteAccount(uid);
       navigate("/", { replace: true, state: { accountDeleted: true, cleanupPending } });
     } catch {
+      pending.current = false;
       setState("failed");
     }
   }
@@ -75,13 +78,14 @@ function DeleteAccountDialog({
       className="dialog"
       onClose={onClose}
       // Escape must not hide a deletion that is under way.
-      onCancel={(e) => state === "deleting" && e.preventDefault()}
+      onCancel={(e) => pending.current && e.preventDefault()}
       aria-labelledby="da-title"
     >
-      <h3 id="da-title">{t("da.dialogTitle")}</h3>
+      <h3 id="da-title" tabIndex={-1}>{t("da.dialogTitle")}</h3>
       <p className="dlabel">{t("da.removedLabel")}</p>
       <ul className="dlist">
         <li>{t("da.removed1")}</li>
+        <li>{t("account.saved")}</li>
         <li>{t("da.removed2")}</li>
         <li>{t("da.removed3")}</li>
         <li>{t("da.removed4")}</li>
@@ -92,6 +96,7 @@ function DeleteAccountDialog({
       <p className="dlabel">{t("da.keptLabel")}</p>
       <ul className="dlist">
         <li>{t("da.kept1")}</li>
+        <li>{t("account.calendar")}</li>
         <li>{t("da.kept2")}</li>
         {bought !== false && <li>{t("da.keptPayment")}</li>}
       </ul>
@@ -101,7 +106,7 @@ function DeleteAccountDialog({
       {state === "failed" && <p className="field-err mt16" role="alert">{t("da.failed")}</p>}
 
       <div className="dactions">
-        <button type="button" className="btn-quiet sm34" disabled={state === "deleting"} onClick={onClose}>
+        <button type="button" className="btn-quiet sm34" disabled={state === "deleting"} onClick={() => ref.current?.close()}>
           {t("da.cancel")}
         </button>
         <button

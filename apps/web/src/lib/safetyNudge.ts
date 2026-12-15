@@ -85,11 +85,12 @@ export interface NudgeHit {
  */
 export function findNudge(
   messages: readonly { direction: "in" | "out"; text: string; frankingValid?: boolean }[],
+  skip?: (index: number) => boolean,
 ): NudgeHit | null {
   let seen = 0;
   for (let i = 0; i < messages.length && seen < NUDGE_WINDOW; i++) {
     const m = messages[i]!;
-    if (m.direction !== "in" || m.frankingValid === false) continue;
+    if (m.direction !== "in" || m.frankingValid === false || skip?.(i)) continue;
     seen++;
     const cue = matchNudgeCue(m.text);
     if (cue) return { index: i, cue };

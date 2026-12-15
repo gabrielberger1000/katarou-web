@@ -1,5 +1,5 @@
-import type { Practice } from "./practice.js";
-import type { CefrLevel } from "./profile.js";
+import type { Interest, Practice } from "./practice.js";
+import type { Avatar, LearningLang } from "./profile.js";
 
 /**
  * The snapshot is the entire searchable directory, shipped to the client as
@@ -18,7 +18,7 @@ import type { CefrLevel } from "./profile.js";
  * read version N-1 for at least one release, because cached snapshots in
  * IndexedDB outlive deploys.
  */
-export const SNAPSHOT_FORMAT_VERSION = 2 as const;
+export const SNAPSHOT_FORMAT_VERSION = 3 as const;
 
 export type SnapshotTier = "public" | "members";
 
@@ -28,9 +28,14 @@ export interface SnapshotProfile {
   display_name: string;
   bio: string | null;
   country: string | null;
+  city?: string | null;
+  avatar?: Avatar | null;
+  /** Only in member directories from v3 onwards. */
+  interests?: Interest[] | null;
+  welcomes_beginners?: boolean | null;
   timezone: string | null;
   native_langs: string[];
-  learning_langs: { code: string; level: CefrLevel }[];
+  learning_langs: LearningLang[];
   updated_at: string;
   activity?: "day" | "week" | "fortnight" | "month";
   /** Members only. Absent on v1 or when no preferences are set. */
@@ -38,7 +43,7 @@ export interface SnapshotProfile {
 }
 
 export interface SnapshotManifest {
-  format_version: 1 | typeof SNAPSHOT_FORMAT_VERSION;
+  format_version: 1 | 2 | typeof SNAPSHOT_FORMAT_VERSION;
   tier: SnapshotTier;
   generated_at: string; // ISO 8601
   count: number;

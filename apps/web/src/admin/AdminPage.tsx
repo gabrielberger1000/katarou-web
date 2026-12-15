@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { PageHeading } from "../ui/Editorial";
 import type { Session } from "@supabase/supabase-js";
 import { useAuth } from "../auth/AuthProvider";
 import { useI18n } from "../i18n";
@@ -19,19 +21,18 @@ const ExchangeActivity = lazy(() => import("./ExchangeActivity"));
  */
 type Gate =
   | { kind: "loading" }
-  | { kind: "signedOut" }
-  | { kind: "notAdmin" }
+  | { kind: "failed" }
   | { kind: "secondFactor"; userId: string; factorId: string | null }
   | { kind: "ready" };
 
-async function checkGate(session: Session | null): Promise<Gate> {
-  if (!session) return { kind: "signedOut" };
-  if (session.user.app_metadata?.role !== "admin") return { kind: "notAdmin" };
-  const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (level?.currentLevel === "aal2") return { kind: "ready" };
-  const { data: factors } = await supabase.auth.mfa.listFactors();
+async function checkGate(session: Session): Promise<Gate> {
+  const { data: level, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || !level) throw new Error("Assurance level unavailable");
+  if (level.currentLevel === "aal2") return { kind: "ready" };
+  const { data: factors, error: failed } = await supabase.auth.mfa.listFactors();
+  if (failed || !factors) throw new Error("Factors unavailable");
   // totp lists verified factors only; with none, SecondFactor enrolls one.
-  return { kind: "secondFactor", userId: session.user.id, factorId: factors?.totp[0]?.id ?? null };
+  return { kind: "secondFactor", userId: session.user.id, factorId: factors.totp[0]?.id ?? null };
 }
 
 type View = { kind: "queue" } | { kind: "history" } | { kind: "activity" }
@@ -40,56 +41,76 @@ type View = { kind: "queue" } | { kind: "history" } | { kind: "activity" }
 export function AdminPage() {
   const { session, loading } = useAuth();
   const { t } = useI18n();
-  const [gate, setGate] = useState<Gate>({ kind: "loading" });
+  return <div className="adm-page">
+    <PageHeading title={t("adm.title")} />
+    {loading ? <p role="status">{t("adm.loading")}</p>
+      : !session ? <div className="adm-access">
+        <p>{t("adm.signIn")}</p><Link to="/signin" className="btn-primary">{t("nav.signin")}</Link>
+      </div>
+      : session.user.app_metadata?.role !== "admin" ? <div className="adm-access">
+        <p>{t("adm.notAdmin")}</p><Link to="/" className="link-inline">{t("mg.viewDir")}</Link>
+      </div>
+      : <Operator key={session.user.id} session={session} />}
+  </div>;
+}
+
+function Operator({ session }: { session: Session }) {
+  const { t } = useI18n();
+  const [checked, setChecked] = useState<{ session: Session; gate: Gate } | null>(null);
+  const gate: Gate = checked?.session === session ? checked.gate : { kind: "loading" };
   const [recheck, setRecheck] = useState(0);
   const [view, setView] = useState<View>({ kind: "queue" });
   const [queueCount, setQueueCount] = useState<number | null>(null);
 
   useEffect(() => {
-    if (loading) return;
     let live = true;
-    void checkGate(session).then((g) => live && setGate(g));
-    return () => {
-      live = false;
-    };
-  }, [session, loading, recheck]);
+    void checkGate(session).then(
+      gate => { if (live) setChecked({ session, gate }); },
+      () => { if (live) setChecked({ session, gate: { kind: "failed" } }); },
+    );
+    return () => { live = false; };
+  }, [session, recheck]);
+
+  function retry() {
+    setChecked(null);
+    setRecheck(n => n + 1);
+  }
 
   let body;
-  if (gate.kind === "loading") body = <p className="muted">{t("adm.loading")}</p>;
-  else if (gate.kind === "signedOut") body = <p className="adm-plain">{t("adm.signIn")}</p>;
-  else if (gate.kind === "notAdmin") body = <p className="adm-plain">{t("adm.notAdmin")}</p>;
+  if (gate.kind === "loading") body = <p role="status">{t("adm.loading")}</p>;
+  else if (gate.kind === "failed") body = <div className="adm-access">
+    <p role="alert">{t("support.admin")}</p>
+    <button type="button" className="btn-quiet" onClick={retry}>{t("dir.retry")}</button>
+  </div>;
   else if (gate.kind === "secondFactor")
     body = (
       <SecondFactor
         userId={gate.userId}
         factorId={gate.factorId}
-        onVerified={() => setRecheck((n) => n + 1)}
+        onVerified={retry} onRetry={retry}
       />
     );
   else {
     const open = (back: "queue" | "history") => (id: string) => setView({ kind: "record", id, back });
     body = (
       <>
-        <div className="adm-tabs" role="tablist">
+        <div className="adm-tabs" role="group" aria-label={t("support.operatorTabs")}>
           <button
-            role="tab"
-            aria-selected={view.kind === "queue"}
+            aria-pressed={view.kind === "queue"}
             className={view.kind === "queue" ? "on" : ""}
             onClick={() => setView({ kind: "queue" })}
           >
             {t("adm.tabQueue", { n: queueCount ?? "…" })}
           </button>
           <button
-            role="tab"
-            aria-selected={view.kind === "history"}
+            aria-pressed={view.kind === "history"}
             className={view.kind === "history" ? "on" : ""}
             onClick={() => setView({ kind: "history" })}
           >
             {t("adm.tabHistory")}
           </button>
           <button
-            role="tab"
-            aria-selected={view.kind === "activity"}
+            aria-pressed={view.kind === "activity"}
             className={view.kind === "activity" ? "on" : ""}
             onClick={() => setView({ kind: "activity" })}
           >
@@ -99,8 +120,8 @@ export function AdminPage() {
         {view.kind === "queue" && <Queue onOpenRecord={open("queue")} onCount={setQueueCount} />}
         {view.kind === "history" && <History onOpenRecord={open("history")} />}
         {view.kind === "activity" && (
-          <Suspense fallback={<p className="muted">{t("adm.loading")}</p>}>
-            <ExchangeActivity key={session?.user.id} />
+          <Suspense fallback={<p role="status">{t("adm.loading")}</p>}>
+            <ExchangeActivity />
           </Suspense>
         )}
         {view.kind === "record" && (
@@ -115,12 +136,5 @@ export function AdminPage() {
     );
   }
 
-  return (
-    <div className="adm-wrap">
-      <div className="adm-page">
-        <h2 className="adm-title">{t("adm.title")}</h2>
-        {body}
-      </div>
-    </div>
-  );
+  return body;
 }
